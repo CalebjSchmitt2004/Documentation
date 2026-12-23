@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ 'Edit' if org else 'New' }} organization · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('views.organizations') }}">Organizations</a>
+  <span class="sep">/</span>
+  {% if org %}<a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a><span class="sep">/</span>{% endif %}
+  <span>{{ 'Edit' if org else 'New' }}</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ 'Edit organization' if org else 'New organization' }}</div>
+    <div class="page-sub">The organization folder name on disk is derived from this name.</div>
+  </div>
+</div>
+
+<form method="post" data-dirty-guard>
+  <div class="card">
+    <div class="card-head"><h3>Details</h3></div>
+    <div class="card-body">
+      <div class="form-grid">
+        <div class="field full">
+          <label class="lbl" for="name">Name <span class="req">*</span></label>
+          <input type="text" id="name" name="name" required autofocus
+                 value="{{ values.get('name', '') }}" placeholder="Northwind Traders">
+        </div>
+        <div class="field full">
+          <label class="lbl" for="description">Description</label>
+          <textarea id="description" name="description" rows="3"
+                    placeholder="What this client does, who the main contact is…">{{ values.get('description', '') }}</textarea>
+        </div>
+        <div class="field">
+          <label class="lbl" for="url">Website</label>
+          <input type="url" id="url" name="url" value="{{ values.get('url', '') }}" placeholder="https://example.com">
+        </div>
+        <div class="field">
+          <label class="lbl" for="phone_number">Phone</label>
+          <input type="text" id="phone_number" name="phone_number" value="{{ values.get('phone_number', '') }}">
+        </div>
+        <div class="field full">
+          <label class="lbl" for="address_1">Address</label>
+          <input type="text" id="address_1" name="address_1" value="{{ values.get('address_1', '') }}">
+        </div>
+        <div class="field">
+          <label class="lbl" for="city">City</label>
+          <input type="text" id="city" name="city" value="{{ values.get('city', '') }}">
+        </div>
+        <div class="field">
+          <label class="lbl" for="region">State / Region</label>
+          <input type="text" id="region" name="region" value="{{ values.get('region', '') }}">
+        </div>
+        <div class="field">
+          <label class="lbl" for="postal_code">Postal Code</label>
+          <input type="text" id="postal_code" name="postal_code" value="{{ values.get('postal_code', '') }}">
+        </div>
+        <div class="field">
+          <label class="lbl" for="country">Country</label>
+          <input type="text" id="country" name="country" value="{{ values.get('country', '') }}">
+        </div>
+        <div class="field full">
+          <label class="lbl" for="tags">Tags</label>
+          <input type="text" id="tags" name="tags" data-tags-input
+                 value="{{ (values.get('tags') or [])|join(', ') if values.get('tags') is not string else values.get('tags') }}"
+                 placeholder="managed, msp, priority — comma separated">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flex mt-14">
+    <a class="btn" href="{{ url_for('views.org_detail', org_id=org.id) if org else url_for('views.organizations') }}">Cancel</a>
+    <span class="spacer"></span>
+    <button class="btn btn-primary" type="submit">{{ icon('save') }} {{ 'Save changes' if org else 'Create organization' }}</button>
+  </div>
+</form>
+{% endblock %}

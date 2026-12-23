@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}My profile · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('user') }} My profile</div>
+    <div class="page-sub">Your account details and password.</div>
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: minmax(0,1fr) minmax(0,420px)">
+  <div>
+    <div class="card" id="password">
+      <div class="card-head">{{ icon('key') }}<h3>Change password</h3></div>
+      <form method="post" action="{{ url_for('auth.account_password') }}">
+        <div class="card-body">
+          {% if using_override %}
+          <div class="callout info mb-8">
+            {{ icon('alert') }}
+            <div>
+              You are using a password set here in the app. The
+              <code>DOCS_PASSWORD</code> environment variable no longer applies
+              until you clear <code>auth.admin_password_hash</code> in
+              <code>data/settings.json</code>.
+            </div>
+          </div>
+          {% else %}
+          <div class="callout mb-8">
+            {{ icon('lock') }}
+            <div>
+              You are currently using the password from
+              <code>DOCS_PASSWORD</code>. Setting one below stores a scrypt hash
+              in <code>data/settings.json</code> and takes precedence from then on.
+            </div>
+          </div>
+          {% endif %}
+
+          <div class="form-grid">
+            <div class="field full">
+              <label class="lbl" for="current_password">Current password</label>
+              <input type="password" id="current_password" name="current_password"
+                     autocomplete="current-password" required>
+            </div>
+            <div class="field">
+              <label class="lbl" for="new_password">New password</label>
+              <input type="password" id="new_password" name="new_password"
+                     autocomplete="new-password" minlength="8" required>
+              <span class="hint">At least 8 characters.</span>
+            </div>
+            <div class="field">
+              <label class="lbl" for="confirm_password">Confirm new password</label>
+              <input type="password" id="confirm_password" name="confirm_password"
+                     autocomplete="new-password" minlength="8" required>
+            </div>
+          </div>
+        </div>
+        <div class="card-foot">
+          <span class="muted small">Changing your password signs out other browsers.</span>
+          <span class="spacer"></span>
+          <button class="btn btn-primary" type="submit">{{ icon('save') }} Update password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-head">{{ icon('user') }}<h3>Account</h3></div>
+      <div class="card-body">
+        <div class="meta-grid" style="grid-template-columns:1fr">
+          <div class="meta-item"><span class="meta-key">Name</span>
+            <span class="meta-val">{{ user.name or user.username }}</span></div>
+          <div class="meta-item"><span class="meta-key">Username</span>
+            <span class="meta-val mono">{{ user.username }}</span></div>
+          <div class="meta-item"><span class="meta-key">Role</span>
+            <span class="meta-val"><span class="badge outline">{{ user.role }}</span></span></div>
+          <div class="meta-item"><span class="meta-key">Source</span>
+            <span class="meta-val">{{ 'Environment administrator' if user.source == 'env' else 'Local account' }}</span></div>
+          <div class="meta-item"><span class="meta-key">Accounts</span>
+            <span class="meta-val">{{ 'Disabled — one shared login' if accounts_off else 'Enabled' }}</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">{{ icon('lock') }}<h3>Session</h3></div>
+      <div class="card-body">
+        <p class="muted small">Signing out clears this browser's session cookie.</p>
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <button class="btn btn-danger-ghost" type="submit">{{ icon('external') }} Sign out</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

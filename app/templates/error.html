@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page not found · {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body style="display:grid;place-items:center;min-height:100vh">
+  <div style="text-align:center;max-width:420px">
+    <div class="page-title" style="justify-content:center;font-size:44px;color:var(--text-3)">{{ code or 404 }}</div>
+    <h2 style="margin:10px 0 6px">{{ title or 'Page not found' }}</h2>
+    <p class="muted">{{ message or "That record or page doesn't exist. It may have been moved to the trash." }}</p>
+    <a class="btn btn-primary" href="{{ url_for('views.dashboard') }}">Back to dashboard</a>
+  </div>
+</body>
+</html>

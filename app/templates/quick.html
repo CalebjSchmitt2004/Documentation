@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Create · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('plus') }} Create</div>
+    <div class="page-sub">Pick what you want to document. Everything lands in an organization.</div>
+  </div>
+</div>
+
+{% set org = orgs|selectattr('id', 'equalto', request.args.get('org', ''))|first %}
+<div class="card mb-8">
+  <div class="card-head"><h3>1 · Choose an organization</h3></div>
+  <div class="card-body">
+    <select id="org-picker" style="max-width:340px">
+      {% for o in orgs %}
+      <option value="{{ o.id }}" {{ 'selected' if (request.args.get('org') == o.id) or (not request.args.get('org') and loop.first) }}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% if not orgs %}<p class="muted small mt-8">No organizations yet —
+      <a href="{{ url_for('views.org_create') }}">create one first</a>.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><h3>2 · Choose a record type</h3></div>
+  <div class="card-body">
+    <div class="grid-3">
+      {% for coll in record_collections %}
+      {% set m = collections[coll] %}
+      <a class="org-card create-tile" href="#" data-coll="{{ coll }}" style="align-items:flex-start">
+        <span class="org-badge" style="background:linear-gradient(135deg,var(--navy-700),var(--blue-600))">{{ icon(m.icon) }}</span>
+        <div style="min-width:0">
+          <h3>{{ m.singular }}</h3>
+          <div class="meta">{{ m.blurb }}</div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><h3>3 · Flexible assets</h3><span class="spacer"></span>
+    <a class="btn btn-sm btn-ghost" href="{{ url_for('views.settings') }}">{{ icon('settings') }} Manage types</a></div>
+  <div class="card-body">
+    {% if fatypes %}
+    <div class="grid-3">
+      {% for t in fatypes %}
+      <a class="org-card create-tile" href="#" data-coll="flexible_assets" data-type="{{ t.id }}" style="align-items:flex-start">
+        <span class="org-badge" style="background:linear-gradient(135deg,var(--orange-500),#c96f10)">{{ icon('layers') }}</span>
+        <div style="min-width:0">
+          <h3>{{ t.name }}</h3>
+          <div class="meta">{{ t.description or (t.fields|length ~ ' fields') }}</div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted small mb-0">No custom types yet. Flexible asset types let you document anything —
+      contracts, licences, backup jobs. <a href="{{ url_for('views.fatype_create') }}">Create one</a>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const picker = document.getElementById("org-picker");
+    document.querySelectorAll(".create-tile").forEach((tile) => {
+      tile.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        const org = picker ? picker.value : "";
+        const coll = tile.dataset.coll;
+        let url = "/o/" + encodeURIComponent(org) + "/" + coll + "/new";
+        if (tile.dataset.type) url += "?type=" + encodeURIComponent(tile.dataset.type);
+        window.location.href = url;
+      });
+    });
+  })();
+</script>
+{% endblock %}

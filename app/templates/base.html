@@ -1,0 +1,148 @@
+{% from "partials/icons.html" import icon %}
+<!doctype html>
+<html lang="en" data-theme="{{ session.get('theme', config.DEFAULT_THEME) }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('instance_palette_css') }}">
+  {% if branding and branding.logo_url %}
+  <link rel="icon" href="{{ url_for('instance_logo') }}">
+  {% else %}
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23{{ palette.light.accent if palette else '1a73c9' }}'/><text x='16' y='22' font-size='14' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'>{{ (branding.logo_text if branding else 'IT')|urlencode }}</text></svg>">
+  {% endif %}
+  {% block head %}{% endblock %}
+</head>
+<body>
+<div class="app">
+
+  {# ------------------------------- sidebar ------------------------------- #}
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{{ url_for('views.dashboard') }}">
+      {% if branding and branding.logo_url %}
+      <img class="brand-mark brand-img" src="{{ url_for('instance_logo') }}"
+           alt="{{ app_name }}">
+      {% else %}
+      <span class="brand-mark">{{ branding.logo_text if branding else 'IT' }}</span>
+      {% endif %}
+      <span class="brand-name">{{ app_name }}<span>.</span></span>
+    </a>
+
+    <nav class="nav">
+{% include "partials/sidebar_nav.html" %}
+    </nav>
+  </aside>
+
+  {# -------------------------------- main --------------------------------- #}
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="sidebar-toggle" title="Toggle navigation" aria-label="Toggle navigation">
+        {{ icon('menu') }}
+      </button>
+
+      <button class="search-trigger" id="search-trigger">
+        {{ icon('search') }}
+        <span>Search organizations, configurations, documents…</span>
+        <kbd>/</kbd>
+      </button>
+
+      <div class="topbar-right">
+        <a class="btn btn-sm btn-primary" href="{{ url_for('views.quick_create') }}">
+          {{ icon('plus') }}<span class="nowrap">Create</span>
+        </a>
+        <button class="icon-btn" id="theme-toggle" title="Toggle theme">
+          {{ icon('moon') }}
+        </button>
+        <div class="user-menu" id="user-menu">
+          <button class="avatar avatar-btn" id="user-menu-toggle"
+                  aria-haspopup="menu" aria-expanded="false"
+                  title="{{ current_user }}">{{ current_user|initials }}</button>
+          <div class="user-dropdown" id="user-dropdown" role="menu" hidden>
+            <div class="user-dropdown-head">
+              <span class="avatar">{{ current_user|initials }}</span>
+              <div>
+                <strong>{{ (user.name if user else current_user) }}</strong>
+                <span class="muted small">{{ current_user }}</span>
+              </div>
+            </div>
+            <a class="user-item" role="menuitem" href="{{ url_for('auth.account') }}">
+              {{ icon('user') }}<span>My profile</span>
+            </a>
+            <a class="user-item" role="menuitem" href="{{ url_for('auth.account') }}#password">
+              {{ icon('key') }}<span>Change password</span>
+            </a>
+            {% if multi_tenant %}
+            <a class="user-item" role="menuitem" href="{{ url_for('auth.users') }}">
+              {{ icon('users') }}<span>Accounts</span>
+            </a>
+            {% endif %}
+            <a class="user-item" role="menuitem" href="{{ url_for('views.settings') }}">
+              {{ icon('settings') }}<span>Settings</span>
+            </a>
+            <div class="user-sep"></div>
+            <form method="post" action="{{ url_for('auth.logout') }}">
+              <button class="user-item danger" type="submit" role="menuitem">
+                {{ icon('external') }}<span>Sign out</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content {% block content_class %}{% endblock %}">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+{# --------------------------- command palette ---------------------------- #}
+<div class="palette-backdrop" id="palette">
+  <div class="palette" role="dialog" aria-label="Search">
+    <div class="palette-input">
+      {{ icon('search', 'muted') }}
+      <input type="text" id="palette-input" placeholder="Search everything…" autocomplete="off" spellcheck="false">
+      <button class="icon-btn" data-close-palette aria-label="Close">{{ icon('x') }}</button>
+    </div>
+    <div class="palette-results" id="palette-results">
+      <div class="palette-group">Quick actions</div>
+      {% if single_org and primary_org %}
+      <a class="palette-item" href="{{ url_for('views.org_detail', org_id=primary_org.id) }}">{{ icon('building') }}Open {{ primary_org.name }}</a>
+      {% else %}
+      <a class="palette-item" href="{{ url_for('views.organizations') }}">{{ icon('building') }}Browse organizations</a>
+      {% endif %}
+      <a class="palette-item" href="{{ url_for('views.quick_create') }}">{{ icon('plus') }}Create a record</a>
+      <a class="palette-item" href="{{ url_for('views.password_vault') }}">{{ icon('lock') }}Open password vault</a>
+    </div>
+    <div class="palette-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+      <span><kbd>↵</kbd> open</span>
+      <span><kbd>esc</kbd> close</span>
+    </div>
+  </div>
+</div>
+
+{# ------------------------------- toasts --------------------------------- #}
+<div class="toasts" id="toasts">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="toast {{ category }}" data-autohide>
+        <span>{{ message }}</span>
+        <span class="close" data-close-toast>{{ icon('x') }}</span>
+      </div>
+    {% endfor %}
+  {% endwith %}
+</div>
+
+{% block modals %}{% endblock %}
+<script>
+  {% if single_org and primary_org %}
+  window.ITG_QUICK_ORGS_LABEL = {{ ('Open ' ~ primary_org.name)|tojson }};
+  window.ITG_QUICK_ORGS_HREF = {{ url_for('views.org_detail', org_id=primary_org.id)|tojson }};
+  {% endif %}
+</script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

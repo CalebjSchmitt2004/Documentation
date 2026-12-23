@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ org.name }} · {{ app_name }}{% endblock %}
+
+{% set tabs = [
+  ('overview', 'Overview'),
+  ('configurations', 'Configurations'),
+  ('contacts', 'Contacts'),
+  ('locations', 'Locations'),
+  ('passwords', 'Passwords'),
+  ('domains', 'Domains'),
+  ('ssl_certificates', 'SSL Certificates'),
+  ('flexible_assets', 'Flexible Assets'),
+  ('documents', 'Documents'),
+  ('attachments', 'Files'),
+  ('networks', 'Networks'),
+  ('vendors', 'Vendors'),
+  ('websites', 'Websites'),
+  ('checklists', 'Checklists'),
+  ('expirations', 'Expirations'),
+  ('activity', 'Activity')
+] %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('views.organizations') }}">Organizations</a>
+  <span class="sep">/</span><span>{{ org.name }}</span>
+</div>
+
+<div class="page-head">
+  <span class="org-badge" style="width:42px;height:42px;flex:0 0 42px;font-size:15px">{{ org.name|initials }}</span>
+  <div class="page-head-main">
+    <div class="page-title">{{ org.name }}</div>
+    <div class="page-sub">
+      {% set loc = [org.get('city'), org.get('region'), org.get('country')]|select|join(', ') %}
+      {% if loc %}{{ loc }} · {% endif %}
+      Created {{ org.get('created_at')|date }} · Updated {{ org.get('updated_at')|ago }}
+      {% if org.get('url') %} · <a href="{{ org.url }}" target="_blank" rel="noopener">{{ org.url }}{{ icon('external') }}</a>{% endif %}
+    </div>
+    {% if org.get('tags') %}
+    <div class="flex wrap mt-8">{% for t in org.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+    {% endif %}
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('views.export_org', org_id=org.id) }}">{{ icon('download') }} Export JSON</a>
+    <a class="btn" href="{{ url_for('views.org_edit_in_context', org_id=org.id) }}">{{ icon('edit') }} Edit</a>
+    <a class="btn btn-primary" href="{{ url_for('views.quick_create', org=org.id) }}">{{ icon('plus') }} Create</a>
+  </div>
+</div>
+
+<div class="tabs">
+  {% for key, label in tabs %}
+  {% set count = counts.get(key) if key not in ('overview', 'expirations', 'activity') else None %}
+  <a class="tab {{ 'active' if tab == key }}" href="{{ url_for('views.org_detail', org_id=org.id, tab=key) }}">
+    {{ label }}{% if count is not none %}<span class="count">{{ count }}</span>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+
+{% if tab == 'overview' %}
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>About</h3><span class="spacer"></span>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('views.org_edit_in_context', org_id=org.id) }}">{{ icon('edit') }} Edit</a></div>
+        <div class="card-body">
+          {% if org.get('description') %}
+            <p>{{ org.description }}</p>
+          {% else %}
+            <p class="muted small">No description yet.</p>
+          {% endif %}
+          <div class="meta-grid">
+            <div class="meta-item"><span class="meta-key">Website</span>
+              <span class="meta-val">{% if org.get('url') %}<a href="{{ org.url }}" target="_blank" rel="noopener">{{ org.url }}</a>{% else %}<span class="muted">—</span>{% endif %}</span></div>
+            <div class="meta-item"><span class="meta-key">Phone</span>
+              <span class="meta-val">{{ org.get('phone_number') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Address</span>
+              <span class="meta-val">{{ org.get('address_1') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">City</span>
+              <span class="meta-val">{{ org.get('city') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Region</span>
+              <span class="meta-val">{{ org.get('region') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Country</span>
+              <span class="meta-val">{{ org.get('country') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">On disk</span>
+              <span class="meta-val mono">organizations/{{ org.id }}/</span></div>
+            <div class="meta-item"><span class="meta-key">Records</span>
+              <span class="meta-val">{{ counts.values()|sum }} total</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Inventory</h3></div>
+        <div class="card-body flush">
+          <table class="data">
+            <tbody>
+              {% for coll in record_collections %}
+              {% if counts.get(coll) %}
+              <tr>
+                <td class="primary" style="width:60%">
+                  <a class="flex" href="{{ url_for('views.collection_list', org_id=org.id, collection=coll) }}">
+                    {{ icon(collections[coll].icon) }} {{ collections[coll].label }}
+                  </a>
+                </td>
+                <td class="num">{{ counts.get(coll, 0) }}</td>
+                <td class="muted small">{{ collections[coll].blurb|trim(78) }}</td>
+              </tr>
+              {% endif %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Documents</h3>
+          <span class="spacer"></span>
+          <a class="btn btn-sm btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection='documents') }}">{{ icon('plus') }} New document</a>
+        </div>
+        <div class="card-body">
+          {% for d in data.documents[:6] %}
+          <div class="related-item">
+            {{ icon('file-text') }}
+            <div>
+              <a href="{{ url_for('views.record_detail', org_id=org.id, collection='documents', rec_id=d.id) }}">{{ d.get('name') or d.id }}</a>
+              <div class="sub">{{ d.get('folder') or 'Unfiled' }} · edited {{ d.get('updated_at')|ago }}</div>
+            </div>
+            <span class="spacer"></span>
+            <span class="badge">v{{ d.get('revision', 1) }}</span>
+          </div>
+          {% else %}
+          <p class="muted small mb-0">No documents in this organization yet.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>{{ icon('clock') }} Expirations</h3>
+          <span class="spacer"></span>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('views.org_detail', org_id=org.id, tab='expirations') }}">All</a></div>
+        <div class="card-body">
+          {% for e in expirations[:8] %}
+          <div class="related-item">
+            <div>
+              <a href="{{ url_for('views.record_detail', org_id=org.id, collection=e.collection, rec_id=e.id) }}">{{ e.title }}</a>
+              <div class="sub">{{ e.label }} · {{ e.date|date }}</div>
+            </div>
+            <span class="spacer"></span>
+            <span class="badge {{ 'danger' if e.days < 0 else ('warn' if e.days <= 30 else 'info') }}">
+              {{ 'expired' if e.days < 0 else e.days ~ 'd' }}
+            </span>
+          </div>
+          {% else %}
+          <p class="muted small mb-0">Nothing expiring in the next 180 days.</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>{{ icon('activity') }} Recent activity</h3></div>
+        <div class="card-body">
+          <ul class="feed">
+            {% for a in activity %}
+            <li><span class="dot"></span>
+              <div>{{ a.action }}d <span class="muted">{{ a.collection|replace('_', ' ') }}</span>
+                {% if a.label %}· {{ a.label|trim(40) }}{% endif %}
+                <time>{{ a.at|ago }}</time></div>
+            </li>
+            {% else %}
+            <li class="muted">No activity yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+{% elif tab == 'expirations' %}
+  <div class="card">
+    <div class="card-head"><h3>Upcoming expirations</h3><span class="spacer"></span>
+      <span class="muted small">{{ expirations|length }} items in 180 days</span></div>
+    <div class="card-body flush">
+      <table class="data">
+        <thead><tr><th>Item</th><th>Type</th><th>Date</th><th>Days</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for e in expirations %}
+          <tr>
+            <td class="primary"><a href="{{ url_for('views.record_detail', org_id=org.id, collection=e.collection, rec_id=e.id) }}">{{ e.title }}</a></td>
+            <td class="muted">{{ e.label }}</td>
+            <td class="mono">{{ e.date|date }}</td>
+            <td class="num">{{ e.days }}</td>
+            <td>{% if e.days < 0 %}<span class="badge danger">Expired</span>
+                {% elif e.days <= 30 %}<span class="badge warn">Due soon</span>
+                {% else %}<span class="badge info">Upcoming</span>{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5"><div class="empty">{{ icon('clock') }}<h3>Nothing expiring</h3>
+            <p>Add expiry dates to domains, SSL certificates, warranties or licences.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+{% elif tab == 'activity' %}
+  <div class="card">
+    <div class="card-head"><h3>Activity for {{ org.name }}</h3></div>
+    <div class="card-body">
+      <ul class="feed">
+        {% for a in activity %}
+        <li><span class="dot {{ 'danger' if a.action == 'delete' else '' }}"></span>
+          <div><strong>{{ a.actor }}</strong> {{ a.action }}d
+            <span class="muted">{{ collections.get(a.collection, {}).get('label', a.collection) }}</span>
+            {% if a.label %}· {{ a.label }}{% endif %}
+            <time>{{ a.at|datetime }}</time></div>
+        </li>
+        {% else %}<li class="muted">No activity.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+
+{% else %}
+  {# ------------------------- collection tab table ------------------------- #}
+  {% set meta = collections[tab] %}
+  {% set rows = data.get(tab, []) %}
+  {% set cols = columns.get(tab, []) %}
+  <div class="list-toolbar card" style="border-radius: var(--radius-lg); margin-bottom: 12px">
+    <form method="get" class="flex grow" style="gap: 8px" action="{{ url_for('views.collection_list', org_id=org.id, collection=tab) }}">
+      <div class="search-input" style="flex: 0 1 300px">
+        {{ icon('search') }}
+        <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Filter {{ meta.label|lower }}…">
+      </div>
+      <button class="btn btn-sm" type="submit">Filter</button>
+    </form>
+    <span class="muted small">{{ rows|length }} {{ meta.label|lower }}</span>
+    <a class="btn btn-sm btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=tab) }}">
+      {{ icon('plus') }} New {{ meta.singular|lower }}
+    </a>
+  </div>
+
+  <div class="card">
+    <div class="card-body flush">
+      {% if rows %}
+        {% set collection = tab %}
+        {% set cols = columns.get(tab, []) %}
+        {% set show_org = false %}
+        {% set sort = request.args.get('sort', '') %}
+        {% set direction = request.args.get('dir', 'asc') %}
+        {% set org_names = {} %}
+        {% include "partials/record_table.html" %}
+      {% else %}
+        <div class="empty">
+          {{ icon(meta.icon) }}
+          <h3>No {{ meta.label|lower }} yet</h3>
+          <p>{{ meta.blurb }}</p>
+          <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=tab) }}">
+            {{ icon('plus') }} New {{ meta.singular|lower }}
+          </a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

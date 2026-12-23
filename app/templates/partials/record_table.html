@@ -1,0 +1,81 @@
+{% from "partials/icons.html" import icon %}
+{% set coll = collection %}
+<div class="table-wrap">
+<table class="data">
+  <thead>
+    <tr>
+      <th class="row-check"><input type="checkbox" aria-label="Select all" data-select-all></th>
+      {% if show_org %}<th data-sortable="organization_id">Organization</th>{% endif %}
+      {% for c in cols %}
+      <th data-sortable="{{ c.name }}">
+        {{ c.label }}{% if sort == c.name %}<span class="sort-ind">{{ '▲' if direction == 'asc' else '▼' }}</span>{% endif %}
+      </th>
+      {% endfor %}
+      {% if coll in ('documents', 'attachments', 'passwords') %}<th>Metadata</th>{% endif %}
+      {% if coll == 'configurations' %}<th>Status</th>{% endif %}
+      <th class="nowrap">Updated</th>
+      <th class="actions"></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for rec in rows %}
+    {% set rid = rec.organization_id %}
+    {% set url = url_for('views.record_detail', org_id=rid, collection=coll, rec_id=rec.id) %}
+    <tr>
+      <td class="row-check"><input type="checkbox" name="ids" value="{{ rid }}:{{ rec.id }}" aria-label="Select row"></td>
+      {% if show_org %}
+      <td class="primary"><a href="{{ url_for('views.org_detail', org_id=rid) }}">{{ org_names.get(rid, rid) }}</a></td>
+      {% endif %}
+      {% for c in cols %}
+      <td class="{{ 'primary' if loop.first and not show_org else '' }}">
+        {% if loop.first and not show_org %}
+          <a href="{{ url }}">{{ rec.get(c.name) or rec.id }}</a>
+        {% elif loop.first and show_org %}
+          <a href="{{ url }}">{{ rec.get(c.name) or rec.id }}</a>
+        {% elif c.kind == 'tags' %}
+          {% for t in rec.get(c.name) or [] %}<span class="tag">{{ t }}</span> {% endfor %}
+        {% elif c.kind == 'date' %}
+          <span class="nowrap">{{ rec.get(c.name)|date if rec.get(c.name) else '—' }}</span>
+        {% elif c.kind == 'bool' %}
+          {{ 'Yes' if rec.get(c.name) else 'No' }}
+        {% elif c.kind == 'password' %}
+          <span class="muted">••••••••</span>
+        {% elif c.kind == 'url' %}
+          {% if rec.get(c.name) %}<a href="{{ rec.get(c.name) }}" target="_blank" rel="noopener">{{ rec.get(c.name)|trim(34) }}</a>{% else %}<span class="muted">—</span>{% endif %}
+        {% else %}
+          {{ rec.get(c.name) if rec.get(c.name) not in (None, '') else '—' }}
+        {% endif %}
+      </td>
+      {% endfor %}
+
+      {% if coll in ('documents', 'attachments', 'passwords') %}
+      <td class="small muted">
+        {% if coll == 'documents' %}
+          <span class="mono">v{{ rec.get('revision', 1) }}</span>
+          {% if rec.get('_chars') %} · {{ rec.get('_chars') }} chars{% endif %}
+        {% elif coll == 'attachments' %}
+          <span class="mono">{{ rec.get('size')|size }}</span> · {{ (rec.get('extension') or '')|upper|replace('.', '') or 'file' }}
+        {% elif coll == 'passwords' %}
+          {{ 'TOTP' if rec.get('otp_secret') else 'Password' }}
+        {% endif %}
+      </td>
+      {% endif %}
+
+      {% if coll == 'configurations' %}
+      <td><span class="badge {{ 'ok' if (rec.get('status') or 'Active')|lower == 'active' else 'muted' }}">{{ rec.get('status') or 'Active' }}</span></td>
+      {% endif %}
+
+      <td class="muted small nowrap">{{ rec.get('updated_at')|ago }}</td>
+      <td class="actions">
+        <a class="icon-btn" href="{{ url_for('views.record_edit', org_id=rid, collection=coll, rec_id=rec.id) }}" title="Edit">{{ icon('edit') }}</a>
+        {% if coll == 'attachments' %}
+        <a class="icon-btn" href="{{ url_for('views.attachment_download', org_id=rid, att_id=rec.id) }}" title="Download">{{ icon('download') }}</a>
+        {% elif coll == 'documents' %}
+        <a class="icon-btn" href="{{ url_for('views.document_raw', org_id=rid, doc_id=rec.id) }}" title="Download Markdown">{{ icon('download') }}</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

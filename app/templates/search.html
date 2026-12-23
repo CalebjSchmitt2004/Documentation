@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Search · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">Search everything</div>
+    <div class="page-sub">Records, document bodies and file names across every organization.</div>
+  </div>
+</div>
+
+<form method="get" class="card mb-8" style="border-radius: var(--radius-lg)">
+  <div class="card-body flex wrap">
+    <div class="search-input" style="flex:1 1 340px">
+      {{ icon('search') }}
+      <input type="search" name="q" value="{{ q }}" placeholder="Search everything…" autofocus>
+    </div>
+    <select name="org" style="max-width:220px">
+      <option value="">All organizations</option>
+      {% for o in orgs %}<option value="{{ o.id }}" {{ 'selected' if scope == o.id }}>{{ o.name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit">Search</button>
+  </form>
+</div>
+
+{% if q %}
+<div class="mb-8 muted small">{{ total }} result{{ '' if total == 1 else 's' }} for “{{ q }}”</div>
+<div class="search-split">
+<div class="stack search-results">
+  {% for collection, items in grouped.items() %}
+  {% set meta = collections.get(collection, {'label': collection, 'icon': 'circle'}) %}
+  <div class="card">
+    <div class="card-head">{{ icon(meta.icon) }}<h3>{{ meta.label }}</h3>
+      <span class="spacer"></span><span class="badge">{{ items|length }}</span></div>
+    <div class="card-body">
+      {% for r in items[:12] %}
+      <div class="related-item">
+        {{ icon(meta.icon) }}
+        <div style="min-width:0">
+          <a href="{{ r.url }}">{{ r.title|trim(70) }}</a>
+          <div class="sub">{{ r.organization }}{% if r.subtitle %} · {{ r.subtitle|trim(60) }}{% endif %}</div>
+          {% if r._snippet %}<div class="small muted mono">…{{ r._snippet|trim(150) }}…</div>{% endif %}
+        </div>
+        <span class="spacer"></span>
+        <span class="muted small nowrap">{{ r.updated_at|ago }}</span>
+      </div>
+      {% endfor %}
+      {% if items|length > 12 %}
+      <div class="muted small mt-8">+ {{ items|length - 12 }} more in this type</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<aside class="card search-preview">
+  <div class="card-head">{{ icon('search') }}<h3>Preview</h3></div>
+  <div class="card-body" id="search-preview">
+    <p class="muted small mb-0">Select a result to preview it here.</p>
+  </div>
+</aside>
+</div>
+{% else %}
+<div class="card">
+  <div class="empty">
+    {{ icon('search') }}
+    <h3>Search the whole vault</h3>
+    <p>Everything is indexed: configuration names and serials, password usernames, document
+       bodies, file names and tags. Press <kbd>/</kbd> anywhere to open the quick search.</p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const pane = document.getElementById("search-preview");
+  if (!pane) return;
+  document.querySelectorAll(".search-results a[href]").forEach((link) => {
+    link.addEventListener("click", async (ev) => {
+      // plain click opens the record; alt/ctrl-click previews it in place
+      if (ev.altKey || ev.metaKey || ev.ctrlKey) {
+        ev.preventDefault();
+      } else {
+        return;
+      }
+      pane.innerHTML = '<p class="muted small">Loading…</p>';
+      try {
+        const res = await fetch(link.getAttribute("href"));
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const main = doc.querySelector(".content");
+        pane.innerHTML = "";
+        if (main) {
+          const frag = document.importNode(main, true);
+          frag.querySelectorAll(".page-actions, .breadcrumb, .tabs").forEach(
+            (n) => n.remove());
+          pane.appendChild(frag);
+        } else {
+          pane.textContent = "Preview unavailable.";
+        }
+      } catch (err) {
+        pane.textContent = "Preview unavailable.";
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

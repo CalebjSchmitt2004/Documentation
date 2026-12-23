@@ -1,0 +1,127 @@
+{% from "partials/icons.html" import icon %}
+{# Sidebar navigation.
+   Outside an organization: global lists + the client list.
+   Inside one: grouped as Core Assets / Procedures / Apps & Services
+   scoped to that organization. #}
+
+{% if current_org %}
+  <div class="nav-org-current">
+    <a class="nav-item" href="{{ url_for('views.dashboard') }}" title="{{ 'Overview' if single_org else 'All organizations' }}">
+      {{ icon('chevron-left') }}<span>{{ 'Overview' if single_org else 'All organizations' }}</span>
+    </a>
+    <a class="nav-item nav-org-title" href="{{ url_for('views.org_detail', org_id=current_org.id) }}">
+      <span class="org-dot">{{ current_org.name|initials }}</span>
+      <span>{{ current_org.name }}</span>
+    </a>
+  </div>
+
+  {% for group in sidebar_groups %}
+  <div class="nav-section">{{ group.label }}</div>
+  {% for item in group.entries %}
+  <a class="nav-item {{ 'active' if page == item.collection }}"
+     href="{{ url_for('views.collection_list', org_id=current_org.id, collection=item.collection) }}">
+    {{ icon(item.icon) }}<span>{{ item.label }}</span>
+    {% if item.count %}<span class="count">{{ item.count }}</span>{% endif %}
+  </a>
+  {% endfor %}
+  {% endfor %}
+
+  <div class="nav-section">Organization</div>
+  <a class="nav-item {{ 'active' if page == 'expirations' }}"
+     href="{{ url_for('views.org_detail', org_id=current_org.id, tab='expirations') }}">
+    {{ icon('clock') }}<span>Expirations</span>
+    {% if sidebar_expiring %}<span class="count">{{ sidebar_expiring }}</span>{% endif %}
+  </a>
+  <a class="nav-item {{ 'active' if page == 'activity' }}"
+     href="{{ url_for('views.org_detail', org_id=current_org.id, tab='activity') }}">
+    {{ icon('activity') }}<span>Activity</span>
+  </a>
+  <a class="nav-item" href="{{ url_for('views.org_edit_in_context', org_id=current_org.id) }}">
+    {{ icon('settings') }}<span>Settings</span>
+  </a>
+
+{% elif single_org %}
+  {# ---------------- single-organization vault ---------------- #}
+  <a class="nav-item {{ 'active' if page == 'dashboard' }}" href="{{ url_for('views.dashboard') }}">
+    {{ icon('home') }}<span>Overview</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'search' }}" href="{{ url_for('views.search') }}">
+    {{ icon('search') }}<span>Search everything</span>
+  </a>
+
+  {% if primary_org %}
+  {% for group in sidebar_org_groups %}
+  <div class="nav-section">{{ group.label }}</div>
+  {% for item in group.entries %}
+  <a class="nav-item {{ 'active' if page == item.collection }}"
+     href="{{ url_for('views.collection_list', org_id=primary_org.id, collection=item.collection) }}">
+    {{ icon(item.icon) }}<span>{{ item.label }}</span>
+    {% if item.count %}<span class="count">{{ item.count }}</span>{% endif %}
+  </a>
+  {% endfor %}
+  {% endfor %}
+  <a class="nav-item {{ 'active' if request.endpoint == 'views.password_vault' }}"
+     href="{{ url_for('views.password_vault') }}">
+    {{ icon('lock') }}<span>Password vault</span>
+  </a>
+  {% endif %}
+
+{% else %}
+  <a class="nav-item {{ 'active' if page == 'dashboard' }}" href="{{ url_for('views.dashboard') }}">
+    {{ icon('home') }}<span>Home</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'organizations' }}" href="{{ url_for('views.organizations') }}">
+    {{ icon('building') }}<span>Organizations</span>
+    <span class="count">{{ orgs|length }}</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'search' }}" href="{{ url_for('views.search') }}">
+    {{ icon('search') }}<span>Search everything</span>
+  </a>
+
+  <div class="nav-section">All organizations</div>
+  {% for coll in ['configurations', 'passwords', 'documents', 'attachments', 'flexible_assets'] %}
+    {% set m = collections[coll] %}
+    <a class="nav-item {{ 'active' if page == coll }}"
+       href="{{ url_for('views.global_collection', collection=coll) }}">
+      {{ icon(m.icon) }}<span>{{ m.label }}</span>
+      {% if nav_counts and nav_counts.get(coll) %}<span class="count">{{ nav_counts[coll] }}</span>{% endif %}
+    </a>
+  {% endfor %}
+  <a class="nav-item {{ 'active' if request.endpoint == 'views.password_vault' }}"
+     href="{{ url_for('views.password_vault') }}">
+    {{ icon('lock') }}<span>Password vault</span>
+  </a>
+
+  {% if orgs %}
+  <div class="nav-section">Clients</div>
+  {% for org in orgs[:12] %}
+    <div class="nav-org" data-org="{{ org.id }}">
+      <a class="nav-item" href="{{ url_for('views.org_detail', org_id=org.id) }}">
+        {{ icon('building') }}<span>{{ org.name }}</span>
+        {{ icon('chevron-down', 'count') }}
+      </a>
+      <div class="nav-org-children">
+        {% for coll in ['configurations', 'passwords', 'documents', 'contacts'] %}
+          <a class="nav-item" href="{{ url_for('views.collection_list', org_id=org.id, collection=coll) }}">
+            <span>{{ collections[coll].label }}</span>
+          </a>
+        {% endfor %}
+        <a class="nav-item" href="{{ url_for('views.org_detail', org_id=org.id) }}">
+          <span>Overview</span>
+        </a>
+      </div>
+    </div>
+  {% endfor %}
+  {% endif %}
+
+  <div class="nav-section">System</div>
+  <a class="nav-item {{ 'active' if page == 'activity' }}" href="{{ url_for('views.activity') }}">
+    {{ icon('activity') }}<span>Activity log</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'trash' }}" href="{{ url_for('views.trash') }}">
+    {{ icon('trash') }}<span>Trash</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'settings' }}" href="{{ url_for('views.settings') }}">
+    {{ icon('settings') }}<span>Settings</span>
+  </a>
+{% endif %}

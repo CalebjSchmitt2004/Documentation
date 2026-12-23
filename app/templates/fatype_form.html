@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ 'Edit' if fat else 'New' }} flexible asset type · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('views.settings') }}">Settings</a><span class="sep">/</span>
+  <span>{{ 'Edit' if fat else 'New' }} flexible asset type</span>
+</div>
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">Flexible asset type</div>
+    <div class="page-sub">Define the fields once; every organization can then create assets of this type.</div>
+  </div>
+</div>
+
+<form method="post" data-dirty-guard>
+  <div class="card">
+    <div class="card-head"><h3>Type</h3></div>
+    <div class="card-body">
+      <div class="form-grid">
+        <div class="field">
+          <label class="lbl" for="name">Name <span class="req">*</span></label>
+          <input type="text" id="name" name="name" required value="{{ values.get('name', '') }}"
+                 placeholder="Certificate of Insurance">
+        </div>
+        <div class="field">
+          <label class="lbl" for="icon">Icon</label>
+          <select id="icon" name="icon">
+            {% for ic in ['layers', 'shield', 'file-text', 'key', 'server', 'truck', 'check-square', 'clock', 'globe', 'link'] %}
+            <option value="{{ ic }}" {{ 'selected' if values.get('icon') == ic }}>{{ ic }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field full">
+          <label class="lbl" for="description">Description</label>
+          <input type="text" id="description" name="description" value="{{ values.get('description', '') }}"
+                 placeholder="What this type documents">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Fields</h3><span class="spacer"></span>
+      <button type="button" class="btn btn-sm" id="add-field">{{ icon('plus') }} Add field</button></div>
+    <div class="card-body">
+      <div class="table-wrap">
+        <table class="data" id="fields-table">
+          <thead>
+            <tr><th>Label</th><th>Type</th><th>Show in table</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for f in (fat.fields if fat else []) %}
+            <tr>
+              <td><input type="text" name="field_label" value="{{ f.label }}"></td>
+              <td>
+                <select name="field_kind">
+                  {% for kind in ['text', 'textarea', 'markdown', 'number', 'date', 'url', 'email', 'select', 'bool'] %}
+                  <option value="{{ kind }}" {{ 'selected' if f.kind == kind }}>{{ kind }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input type="checkbox" name="field_table" value="{{ loop.index0 }}" {{ 'checked' if f.in_table }}></td>
+              <td class="actions"><button type="button" class="icon-btn" onclick="this.closest('tr').remove()">{{ icon('x') }}</button></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint mt-8 mb-0">The field order is the order shown on the record. Field keys are derived
+        from the labels and stored in JSON.</p>
+    </div>
+  </div>
+
+  <div class="flex mt-14">
+    <a class="btn" href="{{ url_for('views.settings') }}">Cancel</a>
+    <span class="spacer"></span>
+    <button class="btn btn-primary" type="submit">{{ icon('save') }} Save type</button>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById("add-field").addEventListener("click", () => {
+    const tbody = document.querySelector("#fields-table tbody");
+    const count = tbody.querySelectorAll("tr").length;
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td><input type="text" name="field_label" placeholder="Field label"></td>
+      <td><select name="field_kind">
+        <option value="text">text</option><option value="textarea">textarea</option>
+        <option value="markdown">markdown</option><option value="number">number</option>
+        <option value="date">date</option><option value="url">url</option>
+        <option value="email">email</option><option value="select">select</option>
+        <option value="bool">bool</option></select></td>
+      <td><input type="checkbox" name="field_table" value="${count}"></td>
+      <td class="actions"><button type="button" class="icon-btn" onclick="this.closest('tr').remove()">✕</button></td>`;
+    tbody.appendChild(row);
+  });
+</script>
+{% endblock %}

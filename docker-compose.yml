@@ -1,0 +1,36 @@
+services:
+  itglue:
+    build: .
+    image: itglue-clone:latest
+    container_name: itglue
+    restart: unless-stopped
+    # Bind to localhost only: reach it through a reverse proxy or VPN.
+    # Change to "8080:8080" if you really want it on the LAN.
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - .env
+    environment:
+      DOCS_DATA_DIR: /data
+      DOCS_PORT: "8080"
+    volumes:
+      # All records, documents, files and revisions live here.
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+# Notes
+# -----
+# * Behind Tailscale: `tailscale serve --bg 8080` and remove the ports mapping,
+#   or keep it and point the funnel at it.
+# * Behind Caddy/nginx with TLS, keep the 127.0.0.1 binding and proxy to it.
+#   See docs/SELF-HOSTING.md.
+# * If a proxy authenticates users for you (Authelia, oauth2-proxy), set
+#   DOCS_TRUST_PROXY_AUTH=true and make sure the container cannot be reached
+#   except through that proxy.

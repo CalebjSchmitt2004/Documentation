@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Welcome · {{ app_name }}{% endblock %}
+{% block content %}
+<div style="max-width:820px;margin:24px auto 40px">
+  <div class="page-head">
+    <div class="page-head-main">
+      <div class="page-title" style="font-size:26px">Welcome to {{ app_name }}</div>
+      <div class="page-sub">
+        A self-hosted documentation vault: organizations, configurations, Markdown
+        runbooks, credentials and files — all plain files on disk.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">{{ icon('building') }}<h3>1 · Create your first organization</h3></div>
+    <div class="card-body">
+      <p class="muted small">
+        Organizations are the top level of the vault — one folder each on disk.
+        Each one gets its own folder on disk.
+      </p>
+      <form method="post" action="{{ url_for('onboarding.create_first_org') }}">
+        <div class="form-grid">
+          <div class="field">
+            <label class="lbl" for="name">Name <span class="req">*</span></label>
+            <input type="text" id="name" name="name" required autofocus
+                   placeholder="Northwind Traders">
+          </div>
+          <div class="field">
+            <label class="lbl" for="city">City</label>
+            <input type="text" id="city" name="city" placeholder="Bellingham">
+          </div>
+          <div class="field full">
+            <label class="lbl" for="description">What is it?</label>
+            <input type="text" id="description" name="description"
+                   placeholder="Home lab, small business client, family network…">
+          </div>
+        </div>
+        <div class="flex mt-14">
+          <button class="btn btn-primary" type="submit">{{ icon('plus') }} Create organization</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">{{ icon('layers') }}<h3>2 · Optional: starter asset types</h3></div>
+    <div class="card-body">
+      <p class="muted small">
+        Flexible asset types let you document anything — not just the built-in
+        record types. These three are a common starting point and you can edit
+        or delete them later in Settings.
+      </p>
+      <div class="flex wrap">
+        {% for t in sample_types %}<span class="tag">{{ t }}</span>{% endfor %}
+      </div>
+      <form method="post" action="{{ url_for('onboarding.create_sample_types') }}" class="mt-14">
+        <button class="btn" type="submit">{{ icon('layers') }} Create these three types</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">{{ icon('file-text') }}<h3>3 · How it stores everything</h3></div>
+    <div class="card-body">
+      <p class="small muted">Nothing is hidden in a database. After you create records:</p>
+      <pre style="font-size:11.5px">data/
+  index.json                       ← searchable index (rebuildable)
+  activity.jsonl                   ← append-only audit log
+  flexible_asset_types/&lt;id&gt;.json
+  organizations/&lt;org-id&gt;/
+    organization.json
+    configurations/&lt;id&gt;.json
+    documents/&lt;id&gt;.json + &lt;id&gt;.md   ← document bodies are real Markdown
+    attachments/&lt;id&gt;.json + files/&lt;id&gt;__&lt;original-name&gt;
+    passwords/&lt;id&gt;.json
+    revisions/&lt;collection&gt;/&lt;id&gt;/*</pre>
+      <p class="small muted mt-14 mb-0">
+        An AI agent can <code>cat</code> or <code>grep</code> the whole vault, or use
+        the JSON API at <code>/api/v1/</code>.
+      </p>
+    </div>
+  </div>
+
+  {% if brand != app_name %}<p class="muted small text-right mt-14">{{ brand }}</p>{% endif %}
+</div>
+{% endblock %}

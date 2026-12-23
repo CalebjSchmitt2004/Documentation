@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Accounts · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('views.settings') }}">Settings</a><span class="sep">/</span>
+  <span>Accounts</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('users') }} Accounts</div>
+    <div class="page-sub">
+      {{ users|length }} local account{{ '' if users|length == 1 else 's' }} ·
+      multi-user mode · stored in <code>data/users.json</code>
+    </div>
+  </div>
+  <div class="page-actions">
+    <button class="btn btn-primary" data-open-modal="new-user">{{ icon('plus') }} New account</button>
+  </div>
+</div>
+
+<div class="callout info mb-8">
+  {{ icon('lock') }}
+  <div>
+    Your environment account (<code>{{ config.BASIC_AUTH_USERNAME }}</code>) is not listed here and
+    always works, even in multi-user mode. Passwords are stored as scrypt hashes, not plain text.
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body flush">
+    {% if users %}
+    <table class="data">
+      <thead>
+        <tr>
+          <th>User</th><th>Role</th><th>Organizations</th><th>Status</th>
+          <th>Updated</th><th class="actions"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="primary">
+            <div class="flex">
+              <span class="avatar avatar-sm">{{ (u.name or u.username)|initials }}</span>
+              <div>
+                <a href="#" data-open-modal="edit-{{ u.username }}">{{ u.username }}</a>
+                <div class="muted small">{{ u.email or 'no email' }}</div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <span class="badge {{ 'info' if u.role == 'editor' else ('muted' if u.role == 'viewer' else 'ok') }}">
+              {{ u.role }}
+            </span>
+          </td>
+          <td class="small">
+            {% if u.organizations %}
+              {% for org in u.organizations %}<span class="tag">{{ org }}</span> {% endfor %}
+            {% else %}
+              <span class="muted">All organizations</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if u.active %}<span class="badge ok">Active</span>
+            {% else %}<span class="badge muted">Disabled</span>{% endif %}
+          </td>
+          <td class="muted small nowrap">{{ u.updated_at|ago }}</td>
+          <td class="actions">
+            <button class="icon-btn" data-open-modal="edit-{{ u.username }}" title="Edit">{{ icon('edit') }}</button>
+            <form method="post" action="{{ url_for('auth.user_delete', username=u.username) }}"
+                  style="display:inline" onsubmit="return confirm('Delete the account “{{ u.username }}”?')">
+              <button class="icon-btn" type="submit" title="Delete">{{ icon('trash') }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+      {{ icon('users') }}
+      <h3>No local accounts yet</h3>
+      <p>Until you add one, only the environment administrator can sign in.
+         Create accounts to give colleagues their own login and limit which
+         organizations they can see.</p>
+      <button class="btn btn-primary" data-open-modal="new-user">{{ icon('plus') }} New account</button>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{# ------------------------------ new account ------------------------------ #}
+<div class="modal-backdrop" id="new-user">
+  <div class="modal wide">
+    <form method="post" action="{{ url_for('auth.user_create') }}">
+      <div class="modal-head"><h2>New account</h2><span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field">
+            <label class="lbl" for="n-username">Username <span class="req">*</span></label>
+            <input type="text" id="n-username" name="username" required spellcheck="false">
+          </div>
+          <div class="field">
+            <label class="lbl" for="n-password">Password <span class="req">*</span></label>
+            <input type="password" id="n-password" name="password" required minlength="8">
+            <span class="hint">At least 8 characters. Stored as a scrypt hash.</span>
+          </div>
+          <div class="field">
+            <label class="lbl" for="n-name">Display name</label>
+            <input type="text" id="n-name" name="name">
+          </div>
+          <div class="field">
+            <label class="lbl" for="n-email">Email</label>
+            <input type="email" id="n-email" name="email">
+          </div>
+          <div class="field">
+            <label class="lbl" for="n-role">Role</label>
+            <select id="n-role" name="role">
+              <option value="admin">Admin — full access</option>
+              <option value="editor" selected>Editor — create and edit</option>
+              <option value="viewer">Viewer — read only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="lbl">Organizations</label>
+            <div class="checklist">
+              {% for o in orgs %}
+              <label class="checkbox-row">
+                <input type="checkbox" name="organizations" value="{{ o.id }}">
+                <span class="small">{{ o.name }}</span>
+              </label>
+              {% else %}
+              <span class="muted small">No organizations yet.</span>
+              {% endfor %}
+            </div>
+            <span class="hint">Leave all unchecked to grant every organization.</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('save') }} Create account</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ------------------------------ edit modals ------------------------------ #}
+{% for u in users %}
+<div class="modal-backdrop" id="edit-{{ u.username }}">
+  <div class="modal wide">
+    <form method="post" action="{{ url_for('auth.user_update', username=u.username) }}">
+      <div class="modal-head"><h2>Edit {{ u.username }}</h2><span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field">
+            <label class="lbl" for="e-name-{{ u.username }}">Display name</label>
+            <input type="text" id="e-name-{{ u.username }}" name="name" value="{{ u.name }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="e-email-{{ u.username }}">Email</label>
+            <input type="email" id="e-email-{{ u.username }}" name="email" value="{{ u.email }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="e-role-{{ u.username }}">Role</label>
+            <select id="e-role-{{ u.username }}" name="role">
+              {% for role in ['admin', 'editor', 'viewer'] %}
+              <option value="{{ role }}" {{ 'selected' if u.role == role }}>{{ role|title }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="lbl" for="e-pass-{{ u.username }}">New password</label>
+            <input type="password" id="e-pass-{{ u.username }}" name="password"
+                   placeholder="Leave blank to keep the current one" minlength="8">
+          </div>
+          <div class="field full">
+            <label class="lbl">Organizations</label>
+            <div class="checklist">
+              {% for o in orgs %}
+              <label class="checkbox-row">
+                <input type="checkbox" name="organizations" value="{{ o.id }}"
+                       {{ 'checked' if o.id in u.organizations }}>
+                <span class="small">{{ o.name }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="field full">
+            <label class="checkbox-row">
+              <input type="checkbox" name="active" value="1" {{ 'checked' if u.active }}>
+              <span class="small">Account is active</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('save') }} Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

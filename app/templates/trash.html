@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Trash · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('trash') }} Trash</div>
+    <div class="page-sub">Deleted records are moved to <code>data/trash/</code> and kept until you remove them by hand.</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body flush">
+    {% if items %}
+    <table class="data">
+      <thead><tr><th>Name</th><th>Type</th><th>Deleted</th><th>Files on disk</th></tr></thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="primary">{{ item.title|trim(70) }}</td>
+          <td class="muted">{{ item.collection|replace('_', ' ')|title }}</td>
+          <td class="mono small">{{ item.deleted_at|datetime if item.deleted_at else item.name[:14] }}</td>
+          <td class="mono small muted">{{ item.files|join(', ')|trim(80) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">{{ icon('trash') }}<h3>Trash is empty</h3>
+      <p>Deleted organizations and records appear here. Nothing is purged automatically.</p></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

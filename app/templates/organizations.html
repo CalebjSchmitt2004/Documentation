@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Organizations · {{ app_name }}{% endblock %}
+{% block content %}
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">Organizations</div>
+    <div class="page-sub">Every client you document, in one place.</div>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('views.settings') }}">{{ icon('layers') }} Flexible asset types</a>
+    <a class="btn btn-primary" href="{{ url_for('views.org_create') }}">{{ icon('plus') }} New organization</a>
+  </div>
+</div>
+
+<div class="list-toolbar card" style="border-radius: var(--radius-lg); margin-bottom: 14px">
+  <form method="get" class="flex grow" style="gap:8px">
+    <div class="search-input" style="flex:0 1 320px">
+      {{ icon('search') }}
+      <input type="search" name="q" value="{{ q }}" placeholder="Search organizations…">
+    </div>
+    <button class="btn btn-sm" type="submit">Search</button>
+    {% if q %}<a class="btn btn-sm btn-ghost" href="{{ url_for('views.organizations') }}">Clear</a>{% endif %}
+  </form>
+  <span class="muted small">{{ orgs|length }} organization{{ '' if orgs|length == 1 else 's' }}</span>
+</div>
+
+{% if orgs %}
+<div class="grid-3">
+  {% for org in orgs %}
+  {% set stats = per_org.get(org.id, {}) %}
+  <a class="org-card" href="{{ url_for('views.org_detail', org_id=org.id) }}">
+    <span class="org-badge">{{ org.name|initials }}</span>
+    <div style="min-width:0">
+      <h3>{{ org.name }}</h3>
+      <div class="meta">
+        {{ [org.get('city'), org.get('region'), org.get('country')]|select|join(', ') or 'No location set' }}
+      </div>
+      <div class="chips">
+        <span class="badge">{{ stats.get('configurations', 0) }} configs</span>
+        <span class="badge">{{ stats.get('documents', 0) }} docs</span>
+        <span class="badge">{{ stats.get('passwords', 0) }} passwords</span>
+      </div>
+      {% if org.get('tags') %}
+      <div class="chips">
+        {% for t in org.tags %}<span class="tag">{{ t }}</span>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty">
+    {{ icon('building') }}
+    <h3>{% if q %}No organizations match “{{ q }}”{% else %}No organizations yet{% endif %}</h3>
+    <p>Organizations are the top level of your documentation. Each one holds configurations,
+       documents, passwords, contacts and more.</p>
+    <a class="btn btn-primary" href="{{ url_for('views.org_create') }}">{{ icon('plus') }} New organization</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

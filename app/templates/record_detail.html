@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ rec.get('name') or rec.get('filename') or rec.get('common_name') or rec.id }} · {{ app_name }}{% endblock %}
+{% block content %}
+{% set title = rec.get('name') or rec.get('filename') or rec.get('common_name') or rec.id %}
+<div class="breadcrumb">
+  {% if single_org %}
+  {# one organization is the whole vault: the org name is noise #}
+  <a href="{{ url_for('views.collection_list', org_id=org.id, collection=collection) }}">{{ meta.label }}</a>
+  <span class="sep">/</span><span>{{ title|trim(48) }}</span>
+  {% else %}
+  <a href="{{ url_for('views.organizations') }}">Organizations</a>
+  <span class="sep">/</span>
+  <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+  <span class="sep">/</span>
+  <a href="{{ url_for('views.collection_list', org_id=org.id, collection=collection) }}">{{ meta.label }}</a>
+  <span class="sep">/</span><span>{{ title|trim(48) }}</span>
+  {% endif %}
+</div>
+
+<div class="record-head">
+  <span class="record-avatar">{{ icon(meta.icon if collection != 'flexible_assets' else 'layers') }}</span>
+  <div class="page-head-main">
+    <div class="page-title">{{ title }}</div>
+    <div class="page-sub">
+      <span class="record-id">{{ rec.id }}</span>
+      · v{{ rec.get('revision', 1) }}
+      · updated {{ rec.get('updated_at')|ago }} by {{ rec.get('updated_by') or 'admin' }}
+      {% if rec.get('tags') %} · {% for t in rec.tags %}<span class="tag">{{ t }}</span> {% endfor %}{% endif %}
+    </div>
+  </div>
+  <div class="page-actions">
+    {% if collection == 'attachments' %}
+      <a class="btn" href="{{ url_for('views.attachment_download', org_id=org.id, att_id=rec.id) }}">{{ icon('download') }} Download</a>
+    {% elif collection == 'documents' %}
+      <a class="btn" href="{{ url_for('views.document_raw', org_id=org.id, doc_id=rec.id) }}">{{ icon('download') }} Download .md</a>
+    {% endif %}
+    <a class="btn" href="{{ url_for('views.record_edit', org_id=org.id, collection=collection, rec_id=rec.id) }}">{{ icon('edit') }} Edit</a>
+    <form method="post" action="{{ url_for('views.record_delete', org_id=org.id, collection=collection, rec_id=rec.id) }}"
+          onsubmit="return confirm('Move this {{ meta.singular|lower }} to trash?')">
+      <button class="btn btn-danger-ghost" type="submit">{{ icon('trash') }} Delete</button>
+    </form>
+  </div>
+</div>
+
+{% if collection == 'documents' %}
+  {# ------------------------------- document ------------------------------- #}
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-head">
+          {{ icon('file-text') }}<h3>Document</h3>
+          <span class="badge">{{ rec.get('folder') or 'Unfiled' }}</span>
+          <span class="spacer"></span>
+          <span class="muted small mono">{{ body|length }} chars</span>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('views.record_edit', org_id=org.id, collection='documents', rec_id=rec.id) }}">{{ icon('edit') }} Edit</a>
+        </div>
+        <div class="card-body">
+          {% if body %}
+            <article class="doc-body">{{ body_html|safe }}</article>
+          {% else %}
+            <div class="empty">{{ icon('file-text') }}<h3>Empty document</h3>
+              <p>This document has no body yet. Start writing to build your runbook.</p>
+              <a class="btn btn-primary" href="{{ url_for('views.record_edit', org_id=org.id, collection='documents', rec_id=rec.id) }}">{{ icon('edit') }} Write</a>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>Details</h3></div>
+        <div class="card-body">
+          <div class="meta-grid" style="grid-template-columns:1fr">
+            <div class="meta-item"><span class="meta-key">Folder</span><span class="meta-val">{{ rec.get('folder') or 'Unfiled' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Revision</span><span class="meta-val">{{ rec.get('revision', 1) }}</span></div>
+            <div class="meta-item"><span class="meta-key">Created</span><span class="meta-val">{{ rec.get('created_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Updated</span><span class="meta-val">{{ rec.get('updated_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Source file</span><span class="meta-val mono">documents/{{ rec.id }}.md</span></div>
+          </div>
+        </div>
+      </div>
+      {% include "partials/side_panels.html" %}
+    </div>
+  </div>
+
+{% elif collection == 'attachments' %}
+  {# ------------------------------- attachment ------------------------------ #}
+  {% set ext = (rec.get('extension') or '')|replace('.', '')|lower %}
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-head">
+          <span class="file-icon {{ ext }}">{{ ext[:4]|upper or 'FILE' }}</span>
+          <h3>{{ rec.get('filename') }}</h3>
+          <span class="spacer"></span>
+          <span class="muted small">{{ rec.get('size')|size }}</span>
+        </div>
+        <div class="card-body">
+          {% if not rec._exists %}
+            <div class="empty">{{ icon('alert') }}<h3>File missing on disk</h3>
+              <p>The metadata exists but the stored bytes could not be found.</p></div>
+          {% elif rec._previewable and rec.get('mime_type', '').startswith('image/') %}
+            <img src="{{ rec._preview_url }}" alt="{{ rec.filename }}" style="max-width:100%;border:1px solid var(--border);border-radius:6px">
+          {% elif rec.get('_text') %}
+            <pre style="max-height:520px"><code>{{ rec.get('_text') }}</code></pre>
+          {% else %}
+            <div class="empty">
+              <span class="file-icon {{ ext }}" style="width:52px;height:58px;margin:0 auto 12px;font-size:12px">{{ ext[:4]|upper or 'FILE' }}</span>
+              <h3>No inline preview</h3>
+              <p>{{ rec.get('mime_type') }} · {{ rec.get('size')|size }}. Download the file to open it locally.</p>
+              <a class="btn btn-primary" href="{{ url_for('views.attachment_download', org_id=org.id, att_id=rec.id) }}">{{ icon('download') }} Download</a>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>File details</h3></div>
+        <div class="card-body">
+          <div class="meta-grid" style="grid-template-columns:1fr">
+            <div class="meta-item"><span class="meta-key">File name</span><span class="meta-val">{{ rec.get('filename') }}</span></div>
+            <div class="meta-item"><span class="meta-key">Size</span><span class="meta-val">{{ rec.get('size')|size }}</span></div>
+            <div class="meta-item"><span class="meta-key">Type</span><span class="meta-val mono">{{ rec.get('mime_type') or 'unknown' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Extension</span><span class="meta-val mono">{{ rec.get('extension') or '—' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Uploaded</span><span class="meta-val">{{ rec.get('created_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">By</span><span class="meta-val">{{ rec.get('created_by') or 'admin' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Stored as</span><span class="meta-val mono small">{{ rec.get('stored_name') or '—' }}</span></div>
+          </div>
+          {% if rec.get('description') %}<p class="mt-14">{{ rec.description }}</p>{% endif %}
+        </div>
+      </div>
+      {% include "partials/side_panels.html" %}
+    </div>
+  </div>
+
+{% elif collection == 'passwords' %}
+  {# -------------------------------- password ------------------------------- #}
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-head">{{ icon('key') }}<h3>Credentials</h3>
+          <span class="badge">{{ rec.get('password_folder') or 'Unfiled' }}</span></div>
+        <div class="card-body">
+          <div class="meta-item" style="grid-template-columns:120px 1fr">
+            <span class="meta-key">Username</span>
+            <span class="meta-val flex">
+              <span class="mono">{{ rec.get('username') or '—' }}</span>
+              {% if rec.get('username') %}
+              <button class="icon-btn" data-copy="{{ rec.username }}" title="Copy username">{{ icon('copy') }}</button>
+              {% endif %}
+            </span>
+          </div>
+          <div class="meta-item" style="grid-template-columns:120px 1fr">
+            <span class="meta-key">Password</span>
+            <span class="meta-val">
+              <span class="secret">
+                <span class="val" id="pwd-value" data-hidden="1"
+                      data-value="{{ rec.get('password') or '' }}">{{ '•' * ([rec.get('password', '')|length, 16]|min) if rec.get('password') else '—' }}</span>
+                {% if rec.get('password') %}
+                <button class="icon-btn reveal-btn" data-reveal="pwd-value" title="Reveal password">
+                  <span class="ico-eye">{{ icon('eye') }}</span>
+                  <span class="ico-eye-off">{{ icon('eye-off') }}</span>
+                </button>
+                <button class="icon-btn" data-copy="{{ rec.password }}" title="Copy password">{{ icon('copy') }}</button>
+                {% endif %}
+              </span>
+            </span>
+          </div>
+          {% if otp_code %}
+          <div class="meta-item" style="grid-template-columns:120px 1fr">
+            <span class="meta-key">OTP code</span>
+            <span class="meta-val flex">
+              <span class="otp" id="otp-code">{{ otp_code[:3] }} {{ otp_code[3:] }}</span>
+              <button class="icon-btn" data-copy="{{ otp_code }}" title="Copy code">{{ icon('copy') }}</button>
+              <span class="muted small">refreshes every 30s</span>
+            </span>
+          </div>
+          {% endif %}
+          <div class="meta-item" style="grid-template-columns:120px 1fr">
+            <span class="meta-key">Login URL</span>
+            <span class="meta-val">
+              {% if rec.get('password_url') %}
+                <a href="{{ rec.password_url }}" target="_blank" rel="noopener">{{ rec.password_url|trim(60) }}</a>
+                <a class="icon-btn" href="{{ rec.password_url }}" target="_blank" rel="noopener">{{ icon('external') }}</a>
+              {% else %}—{% endif %}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {% if rec.get('password_notes') or rec.get('description') %}
+      <div class="card">
+        <div class="card-head"><h3>Notes</h3></div>
+        <div class="card-body">
+          {% if rec.get('description') %}<p>{{ rec.description }}</p>{% endif %}
+          {% if rec.get('password_notes') %}<div class="doc-body">{{ rec.password_notes|markdown|safe }}</div>{% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>Details</h3></div>
+        <div class="card-body">
+          <div class="meta-grid" style="grid-template-columns:1fr">
+            <div class="meta-item"><span class="meta-key">Folder</span><span class="meta-val">{{ rec.get('password_folder') or 'Unfiled' }}</span></div>
+            <div class="meta-item"><span class="meta-key">TOTP</span><span class="meta-val">{{ 'Configured' if rec.get('otp_secret') else 'Not set' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Created</span><span class="meta-val">{{ rec.get('created_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Updated</span><span class="meta-val">{{ rec.get('updated_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Revision</span><span class="meta-val">v{{ rec.get('revision', 1) }}</span></div>
+          </div>
+        </div>
+      </div>
+      {% include "partials/side_panels.html" %}
+    </div>
+  </div>
+
+{% elif collection == 'checklists' %}
+  <div class="card">
+    <div class="card-head">{{ icon('check-square') }}<h3>Steps</h3></div>
+    <div class="card-body">
+      {% set steps = rec.get('steps') or [] %}
+      {% if steps %}
+      <ul style="list-style:none;padding:0;margin:0">
+        {% for s in steps %}
+        <li class="flex" style="padding:7px 0;border-bottom:1px solid var(--border-2)">
+          <input type="checkbox" {{ 'checked' if s.done }} disabled>
+          <span {% if s.done %}style="text-decoration:line-through;color:var(--text-3)"{% endif %}>{{ s.label }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="muted small mt-8">{{ steps|selectattr('done')|list|length }} of {{ steps|length }} complete</div>
+      {% else %}
+      <p class="muted small mb-0">No steps defined. Edit the checklist to add steps.</p>
+      {% endif %}
+      {% if rec.get('description') %}<p class="mt-14">{{ rec.description }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="mt-14">{% include "partials/side_panels.html" %}</div>
+
+{% else %}
+  {# ------------------------- generic record layout ------------------------ #}
+  {% set ns = namespace(general=[], other=[]) %}
+  {% for f in fields %}
+    {% if f.name not in ('name', 'tags') and rec.get(f.name) not in (None, '') %}
+      {% set _ = ns.general.append(f) %}
+    {% endif %}
+  {% endfor %}
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <div class="card-head">
+          {{ icon(meta.icon) }}<h3>{{ meta.singular }} details</h3>
+          <span class="spacer"></span>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('views.record_edit', org_id=org.id, collection=collection, rec_id=rec.id) }}">{{ icon('edit') }} Edit</a>
+        </div>
+        <div class="card-body">
+          <div class="meta-grid">
+            {% for f in ns.general %}
+            <div class="meta-item">
+              <span class="meta-key">{{ f.label }}</span>
+              <span class="meta-val">
+                {% if f.kind == 'url' %}
+                  <a href="{{ rec.get(f.name) }}" target="_blank" rel="noopener">{{ rec.get(f.name)|trim(46) }}</a>
+                {% elif f.kind == 'date' %}
+                  <span class="{{ rec.get(f.name)|expiry_tone }}">{{ rec.get(f.name)|date }}</span>
+                  {% set d = rec.get(f.name)|days %}
+                  {% if d is not none and d <= 60 %}<span class="badge {{ 'danger' if d < 0 else 'warn' }}">{{ 'expired' if d < 0 else d ~ 'd' }}</span>{% endif %}
+                {% elif f.kind == 'password' %}
+                  <span class="secret">
+                    <span class="val" id="f-{{ f.name }}" data-hidden="1" data-value="{{ rec.get(f.name) }}">{{ '•' * ([rec.get(f.name)|length, 16]|min) }}</span>
+                    <button class="icon-btn reveal-btn" data-reveal="f-{{ f.name }}" title="Reveal">
+                      <span class="ico-eye">{{ icon('eye') }}</span>
+                      <span class="ico-eye-off">{{ icon('eye-off') }}</span>
+                    </button>
+                    <button class="icon-btn" data-copy="{{ rec.get(f.name) }}">{{ icon('copy') }}</button>
+                  </span>
+                {% elif f.kind == 'bool' %}
+                  {{ 'Yes' if rec.get(f.name) else 'No' }}
+                {% elif f.kind == 'select' %}
+                  <span class="badge outline">{{ rec.get(f.name) }}</span>
+                {% elif f.kind in ('markdown',) %}
+                  <span class="muted small">rendered below</span>
+                {% elif f.kind in ('textarea',) %}
+                  <span class="muted small">see below</span>
+                {% else %}
+                  {{ rec.get(f.name) }}
+                {% endif %}
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+
+          {# long-form fields get their own blocks so they read as prose #}
+          {% for f in ns.general if f.kind in ('textarea', 'markdown') %}
+          <div class="long-field">
+            <div class="long-field-label">{{ f.label }}</div>
+            {% if f.kind == 'markdown' %}
+              <div class="prose">{{ rec.get(f.name)|markdown|safe }}</div>
+            {% else %}
+              <div class="prose">{{ rec.get(f.name) }}</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><h3>Record</h3></div>
+        <div class="card-body">
+          <div class="meta-grid" style="grid-template-columns:1fr">
+            <div class="meta-item"><span class="meta-key">ID</span><span class="meta-val mono small">{{ rec.id }}</span></div>
+            <div class="meta-item"><span class="meta-key">Revision</span><span class="meta-val">v{{ rec.get('revision', 1) }}</span></div>
+            <div class="meta-item"><span class="meta-key">Created</span><span class="meta-val">{{ rec.get('created_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Updated</span><span class="meta-val">{{ rec.get('updated_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Updated by</span><span class="meta-val">{{ rec.get('updated_by') or 'admin' }}</span></div>
+            <div class="meta-item"><span class="meta-key">Source</span><span class="meta-val mono small">{{ collection }}/{{ rec.id }}.json</span></div>
+          </div>
+        </div>
+      </div>
+      {% include "partials/side_panels.html" %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // live TOTP refresh
+  (function () {
+    const el = document.getElementById("otp-code");
+    if (!el) return;
+    const secret = {{ (rec.get('otp_secret') or '')|tojson }};
+    if (!secret) return;
+    async function tick() {
+      try {
+        const r = await fetch("/api/otp?secret=" + encodeURIComponent(secret));
+        const j = await r.json();
+        if (j.code) el.textContent = j.code.slice(0, 3) + " " + j.code.slice(3);
+      } catch (e) {}
+    }
+    setInterval(tick, 5000);
+  })();
+</script>
+{% endblock %}

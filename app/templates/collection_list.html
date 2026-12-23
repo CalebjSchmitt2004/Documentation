@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ meta.label }} · {{ org.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  {% if single_org %}
+  <span>{{ meta.label }}</span>
+  {% else %}
+  <a href="{{ url_for('views.organizations') }}">Organizations</a>
+  <span class="sep">/</span>
+  <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+  <span class="sep">/</span>
+  <span>{{ meta.label }}</span>
+  {% endif %}
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon(meta.icon) }} {{ meta.label }}</div>
+    <div class="page-sub">{{ meta.blurb }} · {{ page_meta.total }} total</div>
+  </div>
+  <div class="page-actions">
+    {% if collection == 'attachments' %}
+    <button class="btn" data-open-modal="upload-modal">{{ icon('upload') }} Upload</button>
+    {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=collection) }}">
+      {{ icon('plus') }} New {{ meta.singular|lower }}
+    </a>
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: minmax(0,1fr) {% if facets %}190px{% else %}0{% endif %}">
+  <div class="card">
+    <div class="list-toolbar">
+      <form method="get" class="flex grow" style="gap:8px">
+        {% for k, v in active_filters.items() %}<input type="hidden" name="f_{{ k }}" value="{{ v }}">{% endfor %}
+        {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+        {% if direction %}<input type="hidden" name="dir" value="{{ direction }}">{% endif %}
+        <div class="search-input" style="flex: 0 1 300px">
+          {{ icon('search') }}
+          <input type="search" name="q" value="{{ q }}" placeholder="Search {{ meta.label|lower }}…">
+        </div>
+        <button class="btn btn-sm" type="submit">Filter</button>
+        {% if q or active_filters %}
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('views.collection_list', org_id=org.id, collection=collection) }}">Clear</a>
+        {% endif %}
+      </form>
+      <span class="muted small">
+        {% if page_meta.total %}Showing {{ page_meta.start + 1 }}–{{ page_meta.end }} of {{ page_meta.total }}{% else %}No results{% endif %}
+      </span>
+    </div>
+
+    <div class="card-body flush">
+      {% if records %}
+        {% set rows = records %}
+        {% set cols = columns %}
+        {% set show_org = false %}
+        {% set org_names = {} %}
+        {% include "partials/record_table.html" %}
+      {% else %}
+        <div class="empty">
+          {{ icon(meta.icon) }}
+          <h3>No {{ meta.label|lower }}{% if q %} matching “{{ q }}”{% endif %}</h3>
+          <p>{{ meta.blurb }}</p>
+          <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=collection) }}">
+            {{ icon('plus') }} New {{ meta.singular|lower }}
+          </a>
+        </div>
+      {% endif %}
+    </div>
+
+    {% if page_meta.pages > 1 or page_meta.total %}
+    <div class="pagination">
+      <span>{{ page_meta.total }} record{{ '' if page_meta.total == 1 else 's' }}</span>
+      <div class="pages">
+        {% set base_args = {'org_id': org.id, 'collection': collection, 'q': q, 'sort': sort, 'dir': direction} %}
+        {% if page_meta.page > 1 %}
+        <a class="pg" href="{{ url_for('views.collection_list', page=page_meta.page - 1, **base_args) }}">{{ icon('chevron-left') }}</a>
+        {% endif %}
+        {% for p in range(1, page_meta.pages + 1) %}
+          {% if p == 1 or p == page_meta.pages or (p >= page_meta.page - 2 and p <= page_meta.page + 2) %}
+          <a class="pg {{ 'active' if p == page_meta.page }}" href="{{ url_for('views.collection_list', page=p, **base_args) }}">{{ p }}</a>
+          {% elif p == page_meta.page - 3 or p == page_meta.page + 3 %}
+          <span class="pg">…</span>
+          {% endif %}
+        {% endfor %}
+        {% if page_meta.page < page_meta.pages %}
+        <a class="pg" href="{{ url_for('views.collection_list', page=page_meta.page + 1, **base_args) }}">{{ icon('chevron-right') }}</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if facets %}
+  <div class="card">
+    <div class="card-head"><h3>{{ facet_field|replace('_', ' ')|title }}</h3></div>
+    <div class="card-body">
+      <div class="facet-rail">
+        <a class="facet {{ 'active' if not active_filters.get(facet_field) }}"
+           href="{{ url_for('views.collection_list', org_id=org.id, collection=collection, q=q, sort=sort, dir=direction) }}">
+          All <span class="n">{{ page_meta.total }}</span>
+        </a>
+        {% for value, count in facets.items() %}
+        <a class="facet {{ 'active' if active_filters.get(facet_field) == value }}"
+           href="{{ url_for('views.collection_list', org_id=org.id, collection=collection, q=q, sort=sort, dir=direction, **{'f_' ~ facet_field: value if value != '(none)' else ''}) }}">
+          {{ value if value != '(none)' else 'Unfiled' }} <span class="n">{{ count }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if collection == 'attachments' %}
+<div class="modal-backdrop" id="upload-modal">
+  <div class="modal">
+    <form method="post" action="{{ url_for('views.attachment_upload', org_id=org.id) }}" enctype="multipart/form-data">
+      <div class="modal-head"><h2>Upload files</h2>
+        <span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+      <div class="modal-body">
+        <div class="dropzone" data-input="upload-input">
+          {{ icon('upload') }}
+          <div><strong>Click to choose files</strong> or drag and drop</div>
+          <div class="small">Stored byte-for-byte · any file type</div>
+          <div class="small mono mt-8" data-file-name></div>
+          <input type="file" id="upload-input" name="file" multiple class="hidden">
+        </div>
+        <div class="field mt-14">
+          <label class="lbl" for="upload-desc">Description</label>
+          <input type="text" id="upload-desc" name="description" placeholder="What is this file?">
+        </div>
+        <div class="field mt-14">
+          <label class="lbl" for="upload-tags">Tags</label>
+          <input type="text" id="upload-tags" name="tags" placeholder="installer, driver, export">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('upload') }} Upload</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

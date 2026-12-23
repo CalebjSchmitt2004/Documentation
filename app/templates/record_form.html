@@ -1,0 +1,318 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ 'Edit' if rec else 'New' }} {{ meta.singular|lower }} · {{ app_name }}{% endblock %}
+{% block content %}
+{% set val = namespace() %}
+<div class="breadcrumb">
+  {% if single_org %}
+  <a href="{{ url_for('views.collection_list', org_id=org.id, collection=collection) }}">{{ meta.label }}</a>
+  {% else %}
+  <a href="{{ url_for('views.organizations') }}">Organizations</a><span class="sep">/</span>
+  <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a><span class="sep">/</span>
+  <a href="{{ url_for('views.collection_list', org_id=org.id, collection=collection) }}">{{ meta.label }}</a>
+  {% endif %}
+  <span class="sep">/</span><span>{{ 'Edit' if rec else 'New' }}</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ 'Edit' if rec else 'New' }} {{ meta.singular|lower }}</div>
+    <div class="page-sub">{{ meta.blurb }}</div>
+  </div>
+</div>
+
+<form method="post" data-dirty-guard
+      {% if collection == 'attachments' %}enctype="multipart/form-data"{% endif %}>
+
+{% if collection == 'flexible_assets' and not rec %}
+<div class="card mb-8">
+  <div class="card-body flex">
+    {{ icon('layers') }}
+    <label class="lbl" for="fat-select">Flexible asset type</label>
+    <select id="fat-select" name="flexible_asset_type" style="max-width:320px"
+            onchange="window.location='/o/{{ org.id }}/flexible_assets/new?type=' + encodeURIComponent(this.value)">
+      <option value="">— choose a type —</option>
+      {% for t in fatypes %}
+      <option value="{{ t.id }}" {{ 'selected' if t.id == type_id }}>{{ t.name }}</option>
+      {% endfor %}
+    </select>
+    <span class="spacer"></span>
+    <a class="btn btn-sm btn-ghost" href="{{ url_for('views.settings') }}">{{ icon('plus') }} Manage types</a>
+  </div>
+</div>
+{% endif %}
+
+{% if collection == 'attachments' %}
+<div class="card">
+  <div class="card-head">{{ icon('upload') }}<h3>File</h3></div>
+  <div class="card-body">
+    {% if not rec %}
+    <div class="dropzone" data-input="file-input">
+      {{ icon('upload') }}
+      <div><strong>Click to choose files</strong> or drag and drop</div>
+      <div class="small">Any file type · stored byte-for-byte as uploaded</div>
+      <div class="small mono mt-8" data-file-name></div>
+      <input type="file" id="file-input" name="file" multiple class="hidden">
+    </div>
+    <div class="field mt-14">
+      <label class="lbl" for="description">Description</label>
+      <input type="text" id="description" name="description" value="{{ values.get('description', '') }}"
+             placeholder="What is this file?">
+    </div>
+    <div class="field mt-14">
+      <label class="lbl" for="tags">Tags</label>
+      <input type="text" id="tags" name="tags" data-tags-input
+             value="{{ (values.get('tags') or [])|join(', ') }}" placeholder="installer, driver, export">
+    </div>
+    {% else %}
+    <p class="muted small">Files cannot be replaced. Delete this record and upload again if the bytes changed.</p>
+    <div class="flex"><span class="file-icon">{{ (rec.get('extension') or '')|replace('.', '')|upper|trim(4) }}</span>
+      <div><strong>{{ rec.get('filename') }}</strong>
+        <div class="muted small">{{ rec.get('size')|size }} · {{ rec.get('mime_type') }}</div></div></div>
+    {% endif %}
+  </div>
+</div>
+
+{% else %}
+
+{% set sections = fields|groupby('section') %}
+{% for section, sfields in sections %}
+<div class="card mb-8">
+  <div class="card-head"><h3>{% if collection == 'documents' and loop.first %}Document{% else %}{{ section }}{% endif %}</h3></div>
+  <div class="card-body">
+    <div class="form-grid">
+      {% for f in sfields %}
+      {% set value = values.get(f.name, '') if values else '' %}
+      <div class="field field-row {{ 'full' if f.width == 'full' else ('third' if f.width == 'third' else '') }}"
+           data-field="{{ f.name }}">
+
+        {% if f.kind == 'bool' %}
+          <label class="lbl">{{ f.label }}</label>
+          <div class="checkbox-row">
+            <input type="checkbox" id="f-{{ f.name }}" name="{{ f.name }}" value="1" {{ 'checked' if value }}>
+            <label for="f-{{ f.name }}" class="muted small">{{ f.help or f.label }}</label>
+          </div>
+
+        {% elif f.kind == 'tags' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <input type="text" id="f-{{ f.name }}" name="{{ f.name }}" data-tags-input
+                 value="{{ (value or [])|join(', ') if value is not string else value }}"
+                 placeholder="comma separated">
+
+        {% elif f.kind == 'checklist' %}
+          <label class="lbl">{{ f.label }}</label>
+          {% set steps = value or [] %}
+          <div class="stack" id="checklist-{{ f.name }}">
+            {% for s in steps %}
+            <div class="flex">
+              <input type="checkbox" name="{{ f.name }}__done" value="{{ loop.index0 }}" {{ 'checked' if s.done }}>
+              <input type="text" name="{{ f.name }}__label" value="{{ s.label }}" style="flex:1">
+              <button type="button" class="icon-btn" onclick="this.parentNode.remove()">{{ icon('x') }}</button>
+            </div>
+            {% endfor %}
+            <div class="flex">
+              <input type="text" name="{{ f.name }}__label" placeholder="New step…" style="flex:1">
+            </div>
+          </div>
+
+        {% elif f.kind in ('textarea',) %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+          <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4"
+                    placeholder="{{ f.placeholder }}">{{ value }}</textarea>
+
+        {% elif f.kind == 'markdown' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <textarea id="f-{{ f.name }}" name="{{ f.name }}" data-markdown-editor rows="8"
+                    placeholder="{{ f.placeholder }}">{{ value }}</textarea>
+          <span class="hint">Markdown supported</span>
+
+        {% elif f.kind == 'select' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+          {% if f.name == 'location_id' %}
+            <select id="f-{{ f.name }}" name="{{ f.name }}">
+              <option value="">— none —</option>
+              {% for loc in [] %}{% endfor %}
+            </select>
+          {% else %}
+            <select id="f-{{ f.name }}" name="{{ f.name }}" {{ 'required' if f.required }}>
+              {% if not f.required %}<option value="">— none —</option>{% endif %}
+              {% for opt in f.options %}
+              <option value="{{ opt }}" {{ 'selected' if value == opt }}>{{ opt or 'Unfiled' }}</option>
+              {% endfor %}
+            </select>
+          {% endif %}
+
+        {% elif f.kind == 'password' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <div class="flex">
+            <input type="password" id="f-{{ f.name }}" name="{{ f.name }}" value="{{ value }}"
+                   data-hidden="1" autocomplete="new-password" style="flex:1">
+            <button type="button" class="icon-btn" onclick="const i=document.getElementById('f-{{ f.name }}');i.type=i.type==='password'?'text':'password'">{{ icon('eye') }}</button>
+            {% if f.name == 'otp_secret' %}
+            <button type="button" class="btn btn-sm" id="otp-generate" title="Generate a new TOTP secret">Generate</button>
+            <button type="button" class="btn btn-sm" id="otp-show-qr" title="Show enrolment QR code">QR</button>
+            {% else %}
+            <button type="button" class="btn btn-sm" data-generate-password="f-{{ f.name }}" title="Generate">{{ icon('key') }}</button>
+            {% endif %}
+          </div>
+          {% if f.name == 'otp_secret' %}
+          <div id="otp-qr-wrap" class="mt-8 hidden">
+            <div class="flex" style="align-items:flex-start;gap:12px">
+              <img id="otp-qr" alt="TOTP enrolment QR code" width="132" height="132"
+                   style="border:1px solid var(--border);border-radius:6px;background:#fff;padding:4px">
+              <div class="small muted">
+                Scan with an authenticator app.<br>
+                <span class="mono" id="otp-uri"></span>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+          {% if f.help %}<span class="hint">{{ f.help }}</span>{% endif %}
+
+        {% elif f.kind == 'date' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <input type="date" id="f-{{ f.name }}" name="{{ f.name }}" value="{{ (value or '')[:10] }}">
+
+        {% elif f.kind == 'number' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <input type="number" step="any" id="f-{{ f.name }}" name="{{ f.name }}" value="{{ value }}">
+
+        {% else %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+          <input type="{{ 'url' if f.kind == 'url' else ('email' if f.kind == 'email' else 'text') }}"
+                 id="f-{{ f.name }}" name="{{ f.name }}" value="{{ value }}"
+                 {{ 'required' if f.required }} placeholder="{{ f.placeholder }}">
+          {% if f.help %}<span class="hint">{{ f.help }}</span>{% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% if collection == 'documents' %}
+<div class="card">
+  <div class="card-head">{{ icon('file-text') }}<h3>Body (Markdown)</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Saved as documents/&lt;id&gt;.md</span></div>
+  <div class="card-body">
+    <div class="field full">
+      <textarea name="body" data-markdown-editor rows="22" style="min-height:420px"
+                placeholder="# Runbook title&#10;&#10;## Overview&#10;…">{{ body }}</textarea>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if collection not in ('attachments',) %}
+<div class="card mb-8">
+  <div class="card-head">{{ icon('link') }}<h3>Related items</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Link this record to others in {{ org.name }}</span></div>
+  <div class="card-body">
+    {% if related_groups %}
+    <div class="form-grid">
+      {% for group in related_groups %}
+      <div class="field {{ 'full' if group.entries|length > 6 }}">
+        <label class="lbl">{{ group.label }}</label>
+        <select name="related_ids" multiple size="{{ [group.entries|length, 6]|min }}" style="min-height:auto;padding:4px">
+          {% for item in group.entries %}
+          <option value="{{ item.value }}" {{ 'selected' if item.value in selected_related }}>
+            {{ item.label }}{% if item.sub %} — {{ item.sub }}{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint mt-8 mb-0">Hold Ctrl / ⌘ to select several. Links appear in the Related items panel
+      on both records.</p>
+    {% else %}
+    <p class="muted small mb-0">There is nothing else in this organization to link to yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% endif %}
+
+<div class="flex mt-14">
+  <a class="btn" href="{{ url_for('views.record_detail', org_id=org.id, collection=collection, rec_id=rec.id) if rec else url_for('views.collection_list', org_id=org.id, collection=collection) }}">Cancel</a>
+  <span class="spacer"></span>
+  <button class="btn btn-primary" type="submit">{{ icon('save') }} {{ 'Save changes' if rec else 'Create ' ~ meta.singular|lower }}</button>
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script id="type-fields" type="application/json">{{ config_type_map|tojson }}</script>
+<script>
+(function () {
+  // Show only the fields that belong to the chosen Configuration Type.
+  const mapNode = document.getElementById("type-fields");
+  const select = document.getElementById("f-configuration_type");
+  if (!mapNode || !select) return;
+  const map = JSON.parse(mapNode.textContent);
+  const always = new Set(["name", "configuration_type", "status", "description",
+                          "notes", "tags", "rmm_link", "psa_link"]);
+  function apply() {
+    const allowed = new Set([...(map[select.value] || []), ...always]);
+    document.querySelectorAll(".field-row").forEach((row) => {
+      const name = row.dataset.field;
+      if (!name || always.has(name)) return;
+      row.classList.toggle("hidden", !allowed.has(name));
+    });
+  }
+  select.addEventListener("change", apply);
+  apply();
+})();
+</script>
+<script>
+(function () {
+  const gen = document.getElementById("otp-generate");
+  const qrBtn = document.getElementById("otp-show-qr");
+  const wrap = document.getElementById("otp-qr-wrap");
+  const img = document.getElementById("otp-qr");
+  const uriEl = document.getElementById("otp-uri");
+  const field = document.getElementById("f-otp_secret");
+  const labelField = document.getElementById("name") || document.getElementById("f-common_name");
+  if (!field) return;
+
+  function label() {
+    return (labelField && labelField.value) || "Documentation credential";
+  }
+
+  function refreshQr() {
+    const secret = field.value.replace(/\s/g, "").toUpperCase();
+    if (!secret) return;
+    img.src = "/totp/qr.png?secret=" + encodeURIComponent(secret) +
+              "&label=" + encodeURIComponent(label());
+    uriEl.textContent = "otpauth://totp/" + encodeURIComponent(label()) +
+                        "?secret=" + secret;
+    wrap.classList.remove("hidden");
+  }
+
+  if (gen) gen.addEventListener("click", async () => {
+    const res = await fetch("/totp/secret", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label: label() })
+    });
+    const json = await res.json();
+    if (json.secret) {
+      field.value = json.secret;
+      field.type = "text";
+      refreshQr();
+      window.itgToast("New TOTP secret generated — scan it now", "success", 4000);
+    }
+  });
+
+  if (qrBtn) qrBtn.addEventListener("click", () => {
+    if (wrap.classList.contains("hidden")) refreshQr();
+    else wrap.classList.add("hidden");
+  });
+})();
+</script>
+{% endblock %}

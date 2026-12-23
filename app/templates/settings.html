@@ -1,0 +1,452 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Settings · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('settings') }} Settings</div>
+    <div class="page-sub">Branding, appearance, access and storage for this instance.</div>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('views.settings') }}#flexible-asset-types">{{ icon('layers') }} Flexible asset types</a>
+    {% if multi_tenant %}
+    <a class="btn" href="{{ url_for('auth.users') }}">{{ icon('users') }} Accounts</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="tabs" role="tablist" id="settings-tabs">
+  <button class="tab active" role="tab" data-panel="panel-branding"
+          aria-selected="true">{{ icon('building') }}<span>Branding</span></button>
+  <button class="tab" role="tab" data-panel="panel-appearance"
+          aria-selected="false">{{ icon('sun') }}<span>Appearance</span></button>
+  <button class="tab" role="tab" data-panel="panel-access"
+          aria-selected="false">{{ icon('lock') }}<span>Access</span></button>
+  <button class="tab" role="tab" data-panel="panel-storage"
+          aria-selected="false">{{ icon('server') }}<span>Storage</span></button>
+</div>
+
+{# ============================== BRANDING ============================== #}
+<div class="settings-panel" id="panel-branding">
+<div class="card mb-8" id="branding">
+  <div class="card-head">{{ icon('building') }}<h3>Branding</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Shown in the sidebar, page titles and the sign-in page</span>
+  </div>
+  <form method="post" action="{{ url_for('views.settings_branding') }}"
+        enctype="multipart/form-data">
+    <div class="card-body">
+      <div class="form-grid">
+        <div class="field">
+          <label class="lbl" for="app_name">Application name</label>
+          <input type="text" id="app_name" name="app_name" required
+                 value="{{ branding.app_name }}" placeholder="Documentation">
+          <span class="hint">Appears in the sidebar, every page title and the login page.</span>
+        </div>
+        <div class="field">
+          <label class="lbl" for="tagline">Tagline</label>
+          <input type="text" id="tagline" name="tagline"
+                 value="{{ branding.tagline }}" placeholder="Documentation platform">
+          <span class="hint">One line under the name on the sign-in page.</span>
+        </div>
+        <div class="field">
+          <label class="lbl" for="logo_text">Logo initials</label>
+          <input type="text" id="logo_text" name="logo_text" maxlength="4"
+                 value="{{ branding.logo_text }}" placeholder="IT">
+          <span class="hint">Used in the square badge when no image is uploaded.</span>
+        </div>
+        <div class="field">
+          <label class="lbl" for="accent_shape">Badge shape</label>
+          <select id="accent_shape" name="accent_shape">
+            {% for shape in ['rounded', 'square', 'circle'] %}
+            <option value="{{ shape }}" {{ 'selected' if branding.accent_shape == shape }}>{{ shape|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field full">
+          <label class="lbl" for="logo_file">Logo image</label>
+          <div class="flex wrap">
+            <div class="logo-preview">
+              {% if branding.logo_url %}
+              <img src="{{ url_for('instance_logo') }}?v={{ branding.logo_url }}" alt="Current logo">
+              {% else %}
+              <span class="logo-preview-mark">{{ branding.logo_text }}</span>
+              {% endif %}
+            </div>
+            <div style="flex:1;min-width:220px">
+              <input type="file" id="logo_file" name="logo" accept="image/*">
+              <span class="hint">PNG, SVG, WEBP or JPEG, up to 1 MB. It appears in the sidebar,
+                as the favicon, and on the sign-in page.</span>
+            </div>
+          </div>
+          {% if branding.logo_url %}
+          <label class="remember mt-8" style="color:var(--danger)">
+            <input type="checkbox" name="remove_logo" value="1">
+            <span>Remove the current logo</span>
+          </label>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="card-foot">
+      <button class="btn btn-primary" type="submit">{{ icon('save') }} Save branding</button>
+    </div>
+  </form>
+</div>
+</div>
+
+{# ============================= APPEARANCE ============================= #}
+<div class="settings-panel hidden" id="panel-appearance">
+<div class="card mb-8" id="appearance">
+  <div class="card-head">{{ icon('sun') }}<h3>Appearance</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Colour ways apply to the app and the sign-in page</span>
+  </div>
+  <form method="post" action="{{ url_for('views.settings_appearance') }}" id="appearance-form">
+    <div class="card-body">
+      <div class="form-section-head">Presets</div>
+      <div class="palette-grid">
+        {% for preset in presets %}
+        <label class="palette-card {{ 'active' if appearance.active_palette == preset.id }}">
+          <input type="radio" name="active_palette" value="{{ preset.id }}"
+                 {{ 'checked' if appearance.active_palette == preset.id }}>
+          <span class="palette-swatches">
+            {% for key in ['accent', 'sidebar', 'surface', 'bg'] %}
+            <span style="background:#{{ preset.light[key] }}"></span>
+            {% endfor %}
+          </span>
+          <span class="palette-name">{{ preset.name }}</span>
+        </label>
+        {% endfor %}
+        <label class="palette-card {{ 'active' if appearance.active_palette == 'custom' }}">
+          <input type="radio" name="active_palette" value="custom"
+                 {{ 'checked' if appearance.active_palette == 'custom' }}>
+          <span class="palette-swatches">
+            {% for key in ['accent', 'sidebar', 'surface', 'bg'] %}
+            <span style="background:#{{ custom_palette.light[key] }}"></span>
+            {% endfor %}
+          </span>
+          <span class="palette-name">Custom</span>
+        </label>
+      </div>
+
+      <div class="form-section-head mt-14">Custom colours</div>
+      <p class="hint mb-8">Pick a few seeds; hover tints, borders and soft backgrounds are derived
+        automatically for both light and dark mode.</p>
+
+      {% for mode, label in [('light', 'Light mode'), ('dark', 'Dark mode')] %}
+      <div class="palette-editor">
+        <div class="palette-editor-title">{{ label }}</div>
+        <div class="form-grid three">
+          {% for key, field_label, help_text in palette_fields %}
+          <div class="field">
+            <label class="lbl" for="palette-{{ mode }}-{{ key }}">{{ field_label }}</label>
+            <div class="color-row">
+              <input type="color" id="palette-{{ mode }}-{{ key }}"
+                     value="#{{ custom_palette[mode][key] }}"
+                     data-target="hex-{{ mode }}-{{ key }}">
+              <input type="text" id="hex-{{ mode }}-{{ key }}" class="color-hex"
+                     name="palette_{{ mode }}_{{ key }}"
+                     value="{{ custom_palette[mode][key] }}" maxlength="7"
+                     pattern="#?[0-9a-fA-F]{6}" spellcheck="false">
+            </div>
+            <span class="hint">{{ help_text }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+
+      <div class="form-section-head mt-14">Defaults</div>
+      <div class="form-grid">
+        <div class="field">
+          <label class="lbl" for="default_theme">Default theme</label>
+          <select id="default_theme" name="default_theme">
+            {% for mode in ['light', 'dark'] %}
+            <option value="{{ mode }}" {{ 'selected' if appearance.default_theme == mode }}>{{ mode|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <span class="lbl">Theme toggle</span>
+          <label class="checkbox-row">
+            <input type="checkbox" name="show_theme_toggle" value="1"
+                   {{ 'checked' if appearance.show_theme_toggle }}>
+            <span class="muted small">Show the light / dark switch in the top bar</span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="card-foot">
+      <button class="btn" type="submit" name="reset" value="1"
+              onclick="return confirm('Reset the palette to the shipped default?')">Reset palette</button>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="submit">{{ icon('save') }} Save appearance</button>
+    </div>
+  </form>
+</div>
+</div>
+
+{# =============================== ACCESS =============================== #}
+<div class="settings-panel hidden" id="panel-access">
+<div class="card mb-8" id="access">
+  <div class="card-head">{{ icon('lock') }}<h3>Access</h3>
+    <span class="spacer"></span><span class="muted small">Vault shape and sign-in</span>
+  </div>
+  <form method="post" action="{{ url_for('views.settings_access') }}">
+    <div class="card-body">
+
+      <div class="form-section-head">Organization structure</div>
+      <div class="mode-choices">
+        <label class="mode-card {{ 'active' if org_scope == 'multi' }}">
+          <input type="radio" name="org_scope" value="multi"
+                 {{ 'checked' if org_scope == 'multi' }}>
+          <span class="mode-body">
+            <strong>Multi-organization</strong>
+            <span class="muted small">Document many clients. The sidebar lists every
+              organization with its own tree and there is an Organizations page and
+              an all-organizations view of each collection.</span>
+          </span>
+        </label>
+        <label class="mode-card {{ 'active' if org_scope == 'single' }}">
+          <input type="radio" name="org_scope" value="single"
+                 {{ 'checked' if org_scope == 'single' }}>
+          <span class="mode-body">
+            <strong>Single organization</strong>
+            <span class="muted small">One organization is the whole vault for a
+              homelab or a single business. The Organizations list and client tree
+              disappear; the sidebar shows Overview, Search and every collection
+              directly.</span>
+          </span>
+        </label>
+      </div>
+
+      {% if single_org %}
+      <div class="mt-14">
+        <label class="lbl" for="primary_org_id">Organization used as the vault</label>
+        <select id="primary_org_id" name="primary_org_id" style="max-width:340px">
+          {% for o in orgs %}
+          <option value="{{ o.id }}" {{ 'selected' if primary_org and o.id == primary_org.id }}>
+            {{ o.name }}
+          </option>
+          {% endfor %}
+        </select>
+        <span class="hint">Only this organization's records appear. Nothing is moved
+          or deleted — switching back to multi-organization restores the others.</span>
+      </div>
+      {% endif %}
+
+      <div class="form-section-head mt-14">Accounts</div>
+      <label class="checkbox-row settings-switch">
+        <input type="checkbox" name="accounts_enabled" value="1"
+               {{ 'checked' if accounts_enabled }}>
+        <span>
+          <strong>Allow multiple local accounts</strong>
+          <span class="muted small d-block">
+            When off there is a single shared login and the sign-in page asks only
+            for a password. Turn it on to give colleagues their own logins with a
+            role and per-organization access.
+          </span>
+        </span>
+      </label>
+
+      {% if accounts_enabled %}
+      <div class="meta-grid mt-14">
+        <div class="meta-item"><span class="meta-key">Local accounts</span>
+          <span class="meta-val">{{ user_count }}</span></div>
+        <div class="meta-item"><span class="meta-key">Manage</span>
+          <span class="meta-val"><a href="{{ url_for('auth.users') }}">Open accounts</a></span></div>
+      </div>
+      {% endif %}
+
+      <div class="callout mt-14">
+        {{ icon('key') }}
+        <div>
+          You can change your own password from the avatar menu in the top right
+          (<a href="{{ url_for('auth.account') }}#password">My profile</a>). The
+          environment account always remains valid, so you cannot lock yourself out.
+        </div>
+      </div>
+    </div>
+    <div class="card-foot">
+      <span class="muted small">Changing organization structure never moves or deletes records.</span>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="submit">{{ icon('save') }} Save access settings</button>
+    </div>
+  </form>
+</div>
+</div>
+
+{# =============================== STORAGE ============================== #}
+<div class="settings-panel hidden" id="panel-storage">
+<div class="grid-2" id="storage">
+  <div>
+    <div class="card" id="flexible-asset-types">
+      <div class="card-head"><h3>Flexible asset types</h3>
+        <span class="spacer"></span>
+        <a class="btn btn-sm btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
+      <div class="card-body flush">
+        {% if fatypes %}
+        <table class="data">
+          <thead><tr><th>Type</th><th>Fields</th><th>Description</th><th></th></tr></thead>
+          <tbody>
+            {% for t in fatypes %}
+            <tr>
+              <td class="primary"><a href="{{ url_for('views.fatype_edit', type_id=t.id) }}">{{ t.name }}</a></td>
+              <td class="num">{{ t.fields|length }}</td>
+              <td class="muted small">{{ t.description|trim(60) }}</td>
+              <td class="actions">
+                <a class="icon-btn" href="{{ url_for('views.fatype_edit', type_id=t.id) }}">{{ icon('edit') }}</a>
+                <form method="post" action="{{ url_for('views.fatype_delete', type_id=t.id) }}" style="display:inline"
+                      onsubmit="return confirm('Delete this type? Existing assets keep their data.')">
+                  <button class="icon-btn" type="submit">{{ icon('trash') }}</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">{{ icon('layers') }}<h3>No flexible asset types</h3>
+          <p>Create your own asset shapes: insurance certificates, licences, backup jobs, contracts.</p>
+          <a class="btn btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Search index</h3>
+        <span class="spacer"></span>
+        <form method="post" action="{{ url_for('views.settings_reindex') }}">
+          <button class="btn btn-sm" type="submit">{{ icon('history') }} Rebuild index</button>
+        </form>
+      </div>
+      <div class="card-body">
+        <div class="meta-grid">
+          <div class="meta-item"><span class="meta-key">Records indexed</span><span class="meta-val">{{ index.count }}</span></div>
+          <div class="meta-item"><span class="meta-key">Organizations</span><span class="meta-val">{{ index.organizations }}</span></div>
+          <div class="meta-item"><span class="meta-key">Last built</span><span class="meta-val">{{ index.generated_at|datetime }}</span></div>
+          <div class="meta-item"><span class="meta-key">Index file</span><span class="meta-val mono small">data/index.json</span></div>
+        </div>
+        <p class="muted small mt-8 mb-0">This file is a convenience export for scripts and AI
+          agents — the app itself reads the directories, so nothing breaks if it is stale. Rebuild
+          it after editing files by hand, or ask your AI agent to POST to
+          <code>/settings/reindex</code>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-head"><h3>Instance</h3></div>
+      <div class="card-body">
+        <div class="meta-grid" style="grid-template-columns:1fr">
+          <div class="meta-item"><span class="meta-key">Data directory</span><span class="meta-val mono small">{{ data_dir }}</span></div>
+          <div class="meta-item"><span class="meta-key">Settings file</span><span class="meta-val mono small">data/settings.json</span></div>
+          <div class="meta-item"><span class="meta-key">Access mode</span><span class="meta-val">{{ 'Multi-user' if multi_tenant else 'Single user' }}</span></div>
+          <div class="meta-item"><span class="meta-key">Sign-in</span><span class="meta-val">{{ 'Login page' if config.AUTH_MODE == 'login' else 'HTTP Basic Auth' }}</span></div>
+          <div class="meta-item"><span class="meta-key">Max upload</span><span class="meta-val">{{ config.MAX_CONTENT_LENGTH|size }}</span></div>
+          <div class="meta-item"><span class="meta-key">Version</span><span class="meta-val">{{ version }}</span></div>
+        </div>
+        <pre class="mt-14" style="font-size:11.5px">data/
+  settings.json       ← name, logo, palette, access
+  users.json          ← only in multi-user mode
+  index.json
+  activity.jsonl
+  flexible_asset_types/&lt;id&gt;.json
+  organizations/&lt;org-id&gt;/…</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>API for agents</h3></div>
+      <div class="card-body">
+        <p class="small muted">A JSON:API mirror of everything, plus a machine-readable schema.</p>
+        <div class="stack small">
+          <a class="mono" href="{{ url_for('api.api_index') }}">GET /api/v1/</a>
+          <a class="mono" href="{{ url_for('api.api_schema') }}">GET /api/v1/schema</a>
+          <a class="mono" href="{{ url_for('api.openapi') }}">GET /api/v1/openapi.json</a>
+          <a class="mono" href="{{ url_for('api.api_upstream_compat') }}">GET /api/v1/itglue</a>
+          <span class="hint" style="margin-left:8px">compatibility with the IT Glue API</span>
+          <a class="mono" href="{{ url_for('api.api_expirations') }}">GET /api/v1/expirations</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    "use strict";
+
+    /* ----------------------- settings tabs ----------------------- */
+    // One panel at a time, deep-linkable: /settings#panel-access
+    const tabs = Array.from(document.querySelectorAll("#settings-tabs .tab"));
+    const panels = Array.from(document.querySelectorAll(".settings-panel"));
+
+    function show(id) {
+      panels.forEach((panel) => panel.classList.toggle("hidden", panel.id !== id));
+      tabs.forEach((tab) => {
+        const on = tab.dataset.panel === id;
+        tab.classList.toggle("active", on);
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", "#" + id);
+      }
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => show(tab.dataset.panel));
+    });
+
+    // Opening /settings#panel-access from /settings is a *same-document*
+    // navigation: the page does not reload, so the code above never re-runs.
+    // Listen for the hash change as well as reading it on first load.
+    function applyHash() {
+      const wanted = (window.location.hash || "").replace("#", "");
+      if (!wanted) return;
+      const match = tabs.find(
+        (t) => t.dataset.panel === wanted || t.dataset.panel === "panel-" + wanted);
+      if (match) show(match.dataset.panel);
+    }
+
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
+
+    /* --------------- colour picker <-> hex field sync --------------- */
+    document.querySelectorAll("input[type=color]").forEach((picker) => {
+      const text = document.getElementById(picker.dataset.target);
+      if (!text) return;
+      picker.addEventListener("input", () => {
+        text.value = picker.value.replace("#", "");
+      });
+      text.addEventListener("input", () => {
+        const v = text.value.replace("#", "").trim();
+        if (/^[0-9a-fA-F]{6}$/.test(v)) picker.value = "#" + v;
+      });
+    });
+
+    /* --------------------- preset / mode selection ------------------ */
+    const cards = document.querySelectorAll(".palette-card");
+    cards.forEach((card) => {
+      const radio = card.querySelector("input[type=radio]");
+      if (!radio) return;
+      radio.addEventListener("change", () => {
+        cards.forEach((c) => c.classList.toggle("active", c === card));
+      });
+    });
+
+    document.querySelectorAll(".mode-card input[type=radio]").forEach((radio) => {
+      radio.addEventListener("change", () => {
+        document.querySelectorAll(".mode-card").forEach((card) =>
+          card.classList.toggle("active", card.contains(radio) && radio.checked));
+      });
+    });
+  })();
+</script>
+{% endblock %}

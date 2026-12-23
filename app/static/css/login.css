@@ -1,0 +1,229 @@
+/* ==========================================================================
+   Sign-in page. Everything is driven by the palette variables injected from
+   data/settings.json, so a custom colour way themes the login too.
+   ========================================================================== */
+
+.login-body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--sans);
+  font-size: var(--fs);
+  color: var(--text);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  box-sizing: border-box;
+}
+
+/* -------------------------------- backdrop ------------------------------- */
+.login-bg-gradient {
+  background-color: var(--sidebar-bg);
+  background-image:
+    radial-gradient(1100px 640px at 6% -14%,
+      rgba(var(--accent-rgb), .50), rgba(var(--accent-rgb), 0) 60%),
+    radial-gradient(900px 560px at 106% 108%,
+      rgba(var(--accent-alt-rgb), .30), rgba(var(--accent-alt-rgb), 0) 58%),
+    linear-gradient(160deg,
+      rgba(var(--sidebar-rgb), 1) 0%,
+      rgba(var(--sidebar-rgb), 1) 52%,
+      rgba(0, 0, 0, .34) 100%);
+}
+
+[data-theme="dark"] .login-bg-gradient {
+  background-image:
+    radial-gradient(1100px 640px at 6% -14%,
+      rgba(var(--accent-rgb), .34), rgba(var(--accent-rgb), 0) 60%),
+    radial-gradient(900px 560px at 106% 108%,
+      rgba(var(--accent-alt-rgb), .20), rgba(var(--accent-alt-rgb), 0) 58%),
+    linear-gradient(160deg,
+      rgba(var(--sidebar-rgb), 1) 0%,
+      rgba(var(--sidebar-rgb), 1) 58%,
+      rgba(0, 0, 0, .45) 100%);
+}
+
+.login-bg-solid { background: var(--sidebar-bg); }
+
+.login-bg-pattern {
+  background-color: var(--sidebar-bg);
+  background-image: repeating-linear-gradient(135deg,
+    rgba(var(--accent-rgb), .14) 0 14px,
+    rgba(var(--sidebar-rgb), 1) 14px 28px);
+}
+
+/* --------------------------------- card ---------------------------------- */
+.login-shell {
+  width: 100%;
+  max-width: 404px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+
+.login-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid rgba(var(--surface-rgb), .9);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .06) inset,
+    0 24px 60px rgba(var(--sidebar-rgb), .34),
+    0 2px 8px rgba(var(--sidebar-rgb), .18);
+  padding: 28px 28px 24px;
+  box-sizing: border-box;
+}
+
+.login-body[data-shape="square"] .login-card { border-radius: 0; }
+
+/* -------------------------------- branding ------------------------------- */
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-2);
+  margin-bottom: 18px;
+}
+
+.login-mark {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, var(--blue-600), var(--navy-700));
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -.4px;
+}
+
+.login-body[data-shape="square"] .login-mark { border-radius: 2px; }
+.login-body[data-shape="circle"] .login-mark { border-radius: 50%; }
+
+.login-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex: 0 0 42px;
+  border-radius: var(--radius);
+}
+
+.login-app {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.2px;
+  line-height: 1.2;
+}
+
+.login-tagline {
+  margin: 2px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+/* -------------------------------- headings ------------------------------- */
+.login-heading { margin-bottom: 16px; }
+.login-heading h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -.3px;
+}
+.login-heading p { margin: 0; color: var(--text-3); }
+
+/* --------------------------------- form ---------------------------------- */
+.login-form { display: flex; flex-direction: column; gap: 14px; }
+
+.password-wrap { position: relative; display: flex; }
+.password-wrap input { padding-right: 38px; }
+.password-eye {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.password-eye .ico-eye-off { display: none; }
+.password-eye.revealed .ico-eye { display: none; }
+.password-eye.revealed .ico-eye-off { display: inline-block; }
+
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.remember input { width: 15px; height: 15px; accent-color: var(--blue-600); }
+
+.login-submit {
+  height: 38px;
+  font-size: 14px;
+  margin-top: 2px;
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+}
+.login-submit:hover { background: var(--accent-hover, var(--blue-600)); }
+
+/* --------------------------------- alerts -------------------------------- */
+.login-alert {
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  font-size: var(--fs-sm);
+  margin-bottom: 14px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  border-left: 3px solid var(--border-strong);
+}
+.login-alert.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-left-color: var(--danger);
+}
+.login-alert.success {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-left-color: var(--ok);
+}
+
+/* --------------------------------- footer -------------------------------- */
+.login-foot {
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-2);
+  text-align: center;
+}
+
+.login-footer {
+  color: rgba(255, 255, 255, .62);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+}
+
+.login-theme {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  color: #fff;
+  background: rgba(var(--surface-rgb), .12);
+  border: 1px solid rgba(var(--surface-rgb), .28);
+  backdrop-filter: blur(6px);
+}
+.login-theme:hover { background: rgba(var(--surface-rgb), .22); }
+.login-theme:hover { color: var(--text); text-decoration: none; }
+
+@media (max-width: 480px) {
+  .login-card { padding: 20px 18px 18px; }
+  .login-app { font-size: 16px; }
+}

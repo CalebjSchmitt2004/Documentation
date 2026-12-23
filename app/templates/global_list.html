@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ meta.label }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon(meta.icon) }} {{ meta.label }}</div>
+    <div class="page-sub">Across every organization · {{ page_meta.total }} total</div>
+  </div>
+  <div class="page-actions">
+    {% if orgs %}
+    {% set target_org = request.args.get('org') or (primary_org.id if single_org and primary_org else (orgs[0].id if orgs else '')) %}
+    {% if target_org %}
+      {% if collection == 'attachments' %}
+      {# files have no create form — they are uploaded from the list or a record #}
+      <a class="btn btn-primary" href="{{ url_for('views.collection_list', org_id=target_org, collection='attachments') }}">
+        {{ icon('upload') }} Upload files
+      </a>
+      {% else %}
+      <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=target_org, collection=collection) }}">
+        {{ icon('plus') }} New {{ meta.singular|lower }}
+      </a>
+      {% endif %}
+    {% endif %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: minmax(0,1fr) 210px">
+  <div class="card">
+    <div class="list-toolbar">
+      <form method="get" class="flex grow" style="gap:8px">
+        <div class="search-input" style="flex:0 1 280px">
+          {{ icon('search') }}
+          <input type="search" name="q" value="{{ q }}" placeholder="Search across all organizations…">
+        </div>
+        <select name="org" style="max-width:190px">
+          <option value="">All organizations</option>
+          {% for o in orgs %}<option value="{{ o.id }}" {{ 'selected' if org_filter == o.id }}>{{ o.name }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-sm" type="submit">Filter</button>
+      </form>
+      <span class="muted small">
+        {% if page_meta.total %}Showing {{ page_meta.start + 1 }}–{{ page_meta.end }} of {{ page_meta.total }}{% else %}No results{% endif %}
+      </span>
+    </div>
+    <div class="card-body flush">
+      {% if rows %}
+        {% set cols = columns %}
+        {% set show_org = true %}
+        {% include "partials/record_table.html" %}
+      {% else %}
+        <div class="empty">
+          {{ icon(meta.icon) }}
+          <h3>No {{ meta.label|lower }}{% if q %} matching “{{ q }}”{% endif %}</h3>
+          <p>{{ meta.blurb }}</p>
+        </div>
+      {% endif %}
+    </div>
+    {% if page_meta.pages > 1 %}
+    <div class="pagination">
+      <span>{{ page_meta.total }} records</span>
+      <div class="pages">
+        {% set base_args = {'collection': collection, 'q': q, 'org': org_filter} %}
+        {% if page_meta.page > 1 %}<a class="pg" href="{{ url_for('views.global_collection', page=page_meta.page - 1, **base_args) }}">{{ icon('chevron-left') }}</a>{% endif %}
+        {% for p in range(1, page_meta.pages + 1) %}
+          {% if p == 1 or p == page_meta.pages or (p >= page_meta.page - 2 and p <= page_meta.page + 2) %}
+          <a class="pg {{ 'active' if p == page_meta.page }}" href="{{ url_for('views.global_collection', page=p, **base_args) }}">{{ p }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if page_meta.page < page_meta.pages %}<a class="pg" href="{{ url_for('views.global_collection', page=page_meta.page + 1, **base_args) }}">{{ icon('chevron-right') }}</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Organizations</h3></div>
+    <div class="card-body">
+      <div class="facet-rail">
+        <a class="facet {{ 'active' if not org_filter }}" href="{{ url_for('views.global_collection', collection=collection, q=q) }}">
+          All <span class="n">{{ page_meta.total if not org_filter else '' }}</span>
+        </a>
+        {% for o in orgs %}
+        <a class="facet {{ 'active' if org_filter == o.id }}" href="{{ url_for('views.global_collection', collection=collection, q=q, org=o.id) }}">
+          {{ o.name }} <span class="n">{{ per_org.get(o.id, 0) }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

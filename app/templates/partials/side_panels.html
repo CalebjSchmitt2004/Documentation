@@ -1,0 +1,139 @@
+{% from "partials/icons.html" import icon %}
+{# The right rail on a record page, stacked in this order:
+   Attachments → Embedded Passwords → Related Items → Revisions.
+   Every record can carry attachments and linked credentials, not just
+   configurations, so the same rail works everywhere. #}
+
+<div class="card">
+  <div class="card-head">{{ icon('paperclip') }}<h3>Attachments</h3>
+    <span class="spacer"></span>
+    <span class="badge">{{ rail_attachments|length }}</span>
+  </div>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('views.rail_upload', org_id=org.id, collection=collection, rec_id=rec.id) }}"
+          enctype="multipart/form-data">
+      <label class="dropzone dropzone-sm" for="rail-file">
+        {{ icon('upload') }}
+        <span>Drop file or click to upload</span>
+        <input type="file" id="rail-file" name="file" multiple class="hidden"
+               onchange="this.form.submit()">
+      </label>
+    </form>
+    {% for a in rail_attachments %}
+    <div class="related-item">
+      <span class="file-icon {{ (a.get('extension') or '')|replace('.', '')|lower }}">{{ (a.get('extension') or '')|replace('.', '')|upper|trim(4) or 'FILE' }}</span>
+      <div style="min-width:0">
+        <a href="{{ url_for('views.record_detail', org_id=org.id, collection='attachments', rec_id=a.id) }}">{{ a.get('filename')|trim(36) }}</a>
+        <div class="sub">{{ a.get('size')|size }}</div>
+      </div>
+      <span class="spacer"></span>
+      <a class="icon-btn" href="{{ url_for('views.attachment_download', org_id=org.id, att_id=a.id) }}"
+         title="Download">{{ icon('download') }}</a>
+    </div>
+    {% else %}
+    {% if not rail_attachments %}<p class="muted small mb-0">No attachments.</p>{% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">{{ icon('key') }}<h3>Embedded Passwords</h3>
+    <span class="spacer"></span>
+    <span class="badge">{{ rail_passwords|length }}</span>
+  </div>
+  <div class="card-body">
+    {% for p in rail_passwords %}
+    <div class="related-item">
+      {{ icon('key') }}
+      <div style="min-width:0">
+        <a href="{{ url_for('views.record_detail', org_id=org.id, collection='passwords', rec_id=p.id) }}">{{ p.get('name')|trim(36) }}</a>
+        <div class="sub">{{ p.get('username') or 'no username' }}</div>
+      </div>
+      <span class="spacer"></span>
+      <span class="secret secret-inline">
+        <span class="val" id="rail-pwd-{{ p.id }}" data-hidden="1"
+              data-value="{{ p.get('password') or '' }}">{{ '•' * ([p.get('password','')|length, 10]|min) if p.get('password') else '—' }}</span>
+        {% if p.get('password') %}
+        <button class="icon-btn reveal-btn" data-reveal="rail-pwd-{{ p.id }}" title="Reveal">
+          <span class="ico-eye">{{ icon('eye') }}</span>
+          <span class="ico-eye-off">{{ icon('eye-off') }}</span>
+        </button>
+        {% endif %}
+      </span>
+    </div>
+    {% else %}
+    <p class="muted small mb-0">No linked credentials.</p>
+    {% endfor %}
+    <a class="small" href="{{ url_for('views.record_edit', org_id=org.id, collection=collection, rec_id=rec.id) }}">Add Password</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    {{ icon('link') }}<h3>Related Items</h3>
+    <span class="spacer"></span>
+    <span class="badge">{{ related|length }}</span>
+  </div>
+  <div class="card-body">
+    {% set grouped = related|groupby('label') %}
+    {% for label, rows in grouped %}
+      <div class="related-group">{{ label }}</div>
+      {% for r in rows[:6] %}
+      <div class="related-item">
+        {{ icon(collections.get(r.collection, {}).get('icon', 'link')) }}
+        <div style="min-width:0">
+          <a href="{{ url_for('views.record_detail', org_id=org.id, collection=r.collection, rec_id=r.id) }}">{{ r.title|trim(38) }}</a>
+          {% if r.subtitle %}<div class="sub">{{ r.subtitle }}</div>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      {% if rows|length > 6 %}
+      <div class="muted small">+ {{ rows|length - 6 }} more {{ label|lower }}</div>
+      {% endif %}
+    {% else %}
+      <p class="muted small mb-0">No Related Items to show</p>
+    {% endfor %}
+    <a class="small" href="{{ url_for('views.record_edit', org_id=org.id, collection=collection, rec_id=rec.id) }}">Add Related Item</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    {{ icon('history') }}<h3>Revisions</h3>
+    <span class="spacer"></span>
+    <span class="badge">{{ revisions|length }}</span>
+  </div>
+  <div class="card-body">
+    <div class="rev">
+      {{ icon('edit') }}
+      <span class="stamp">Live {{ meta.singular|lower }}</span>
+      <span class="spacer"></span>
+      <span class="muted small">{{ rec.get('updated_at')|ago }}</span>
+    </div>
+    {% for rev in revisions[:8] %}
+    <div class="rev">
+      {{ icon('clock') }}
+      <span class="stamp">{{ rev.stamp[:15] }}</span>
+      <span class="muted small">{{ rev.by }}</span>
+      <span class="spacer"></span>
+      {% if collection == 'documents' %}
+      <form method="post" action="{{ url_for('views.document_restore', org_id=org.id, doc_id=rec.id, stamp=rev.stamp) }}"
+            onsubmit="return confirm('Restore this revision?')">
+        <button class="btn btn-sm btn-ghost" type="submit">Restore</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="muted small mb-0">No earlier revisions.</p>
+    {% endfor %}
+  </div>
+</div>
+
+{% if rec.get('tags') %}
+<div class="card">
+  <div class="card-head">{{ icon('tag') }}<h3>Tags</h3></div>
+  <div class="card-body flex wrap">
+    {% for t in rec.tags %}<span class="tag">{{ t }}</span>{% endfor %}
+  </div>
+</div>
+{% endif %}
