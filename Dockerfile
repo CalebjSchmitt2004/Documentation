@@ -8,19 +8,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Build deps for anything needing a C toolchain, removed again below.
-# (qrcode[pil] and Markdown ship wheels, but do not rely on it.)
-RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential \
- && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
 # Non-root runtime user; /data must be writable by uid 1000.
-RUN apt-get purge -y --auto-remove build-essential \
+RUN apt-get purge -y \
  && useradd --uid 1000 --create-home --shell /usr/sbin/nologin itglue \
  && mkdir -p /data \
  && chown -R itglue:itglue /data /app
