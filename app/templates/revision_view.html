@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Revision {{ rev.stamp[:15] }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ back_url }}">{{ rec.get('name') or rec.id }}</a>
+  <span class="sep">/</span><span>Revision {{ rev.stamp[:15] }}</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('history') }} Revision {{ rev.stamp[:15] }}</div>
+    <div class="page-sub">
+      {{ rev.when|datetime if rev.when else rev.stamp }}
+      {% if rev.by %} · by {{ rev.by }}{% endif %}
+      · {{ rev.changed|length }} field{{ '' if rev.changed|length == 1 else 's' }} changed
+      {% if rev.body_changed %} · body changed{% endif %}
+    </div>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ back_url }}">{{ icon('chevron-left') }} Back to the record</a>
+    {% if rev.restorable %}
+    <form method="post" action="{{ url_for('views.document_restore', org_id=rec.organization_id, doc_id=rec.id, stamp=rev.stamp) }}"
+          onsubmit="return confirm('Restore this revision? The current version is kept as its own revision.')">
+      <button class="btn btn-primary" type="submit">{{ icon('history') }} Restore this revision</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if rev.changed %}
+<div class="card mb-8">
+  <div class="card-head"><h3>Field changes</h3></div>
+  <div class="card-body flush">
+    <table class="data rev-fields">
+      <thead><tr><th>Field</th><th>Was</th><th>Now</th></tr></thead>
+      <tbody>
+        {% for c in rev.changed %}
+        <tr>
+          <td class="mono small">{{ c.field }}</td>
+          <td class="diff-del-cell">{{ c.old or '—' }}</td>
+          <td class="diff-ins-cell">{{ c.new or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if rev.has_body %}
+<div class="card">
+  <div class="card-head">{{ icon('file-text') }}<h3>Body as it was</h3>
+    <span class="spacer"></span>
+    {% if rev.body_changed %}<span class="badge warn">changed since</span>
+    {% else %}<span class="badge ok">unchanged</span>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if rev.body_changed %}
+    <details open class="mb-8">
+      <summary class="small muted">Current version, for comparison</summary>
+      <div class="doc-body mt-8">{{ rev.new_body_html|safe }}</div>
+    </details>
+    {% endif %}
+    <div class="doc-body">
+      {% if rev.old_body_html %}{{ rev.old_body_html|safe }}
+      {% else %}<p class="muted">This revision had an empty body.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

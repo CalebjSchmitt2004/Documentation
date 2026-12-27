@@ -236,9 +236,16 @@
       <button class="btn btn-sm" type="submit">Filter</button>
     </form>
     <span class="muted small">{{ rows|length }} {{ meta.label|lower }}</span>
+    {% if tab == 'attachments' %}
+    {# files are uploaded, never created — a create form here would 404 #}
+    <button class="btn btn-primary" type="button" data-open-modal="upload-modal">
+      {{ icon('upload') }} Upload files
+    </button>
+    {% else %}
     <a class="btn btn-sm btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=tab) }}">
       {{ icon('plus') }} New {{ meta.singular|lower }}
     </a>
+    {% endif %}
   </div>
 
   <div class="card">
@@ -256,12 +263,22 @@
           {{ icon(meta.icon) }}
           <h3>No {{ meta.label|lower }} yet</h3>
           <p>{{ meta.blurb }}</p>
+          {% if tab == 'attachments' %}
+          <button class="btn btn-primary" type="button" data-open-modal="upload-modal">
+            {{ icon('upload') }} Upload files
+          </button>
+          {% else %}
           <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection=tab) }}">
             {{ icon('plus') }} New {{ meta.singular|lower }}
           </a>
+          {% endif %}
         </div>
       {% endif %}
     </div>
   </div>
+{% endif %}
+
+{% if tab == 'attachments' %}
+{% include "partials/upload_modal.html" %}
 {% endif %}
 {% endblock %}

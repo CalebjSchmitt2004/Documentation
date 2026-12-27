@@ -6,7 +6,7 @@
 
 {% if current_org %}
   <div class="nav-org-current">
-    <a class="nav-item" href="{{ url_for('views.dashboard') }}" title="{{ 'Overview' if single_org else 'All organizations' }}">
+    <a class="nav-item" href="{{ url_for('views.dashboard') }}">
       {{ icon('chevron-left') }}<span>{{ 'Overview' if single_org else 'All organizations' }}</span>
     </a>
     <a class="nav-item nav-org-title" href="{{ url_for('views.org_detail', org_id=current_org.id) }}">
@@ -27,6 +27,10 @@
   {% endfor %}
 
   <div class="nav-section">Organization</div>
+  <a class="nav-item {{ 'active' if page == 'ipam' }}" href="{{ url_for('ipam.dashboard') }}">
+    {{ icon('network') }}<span>IPAM</span>
+    {% if ipam_subnets %}<span class="count">{{ ipam_subnets }}</span>{% endif %}
+  </a>
   <a class="nav-item {{ 'active' if page == 'expirations' }}"
      href="{{ url_for('views.org_detail', org_id=current_org.id, tab='expirations') }}">
     {{ icon('clock') }}<span>Expirations</span>
@@ -64,6 +68,11 @@
      href="{{ url_for('views.password_vault') }}">
     {{ icon('lock') }}<span>Password vault</span>
   </a>
+  {# network documentation: IPAM is per-network, not per-client #}
+  <a class="nav-item {{ 'active' if page == 'ipam' }}" href="{{ url_for('ipam.dashboard') }}">
+    {{ icon('network') }}<span>IPAM</span>
+    {% if ipam_subnets %}<span class="count">{{ ipam_subnets }}</span>{% endif %}
+  </a>
   {% endif %}
 
 {% else %}
@@ -90,6 +99,10 @@
   <a class="nav-item {{ 'active' if request.endpoint == 'views.password_vault' }}"
      href="{{ url_for('views.password_vault') }}">
     {{ icon('lock') }}<span>Password vault</span>
+  </a>
+  <a class="nav-item {{ 'active' if page == 'ipam' }}" href="{{ url_for('ipam.dashboard') }}">
+    {{ icon('network') }}<span>IPAM</span>
+    {% if ipam_subnets %}<span class="count">{{ ipam_subnets }}</span>{% endif %}
   </a>
 
   {% if orgs %}

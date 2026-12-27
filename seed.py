@@ -2428,6 +2428,126 @@ def build_attachments(org_configs: dict[str, list[dict]]) -> dict[str, list[dict
 # ---------------------------------------------------------------------------
 # seeding
 # ---------------------------------------------------------------------------
+# IPAM (subnets + address rows)
+# ---------------------------------------------------------------------------
+#: One subnet per organization, matching the Networks records above, with the
+#: addresses that already show up as ``primary_ip`` on configurations marked as
+#: in use. Built from the seeded configurations rather than hard-coded, so the
+#: IPAM grid and the records can never disagree.
+IPAM_SUBNETS: dict[str, dict] = {
+    "northwind-traders": {
+        "network": "10.10.1.0/24",
+        "name": "Northwind HQ LAN",
+        "vlan": "10",
+        "gateway": "10.10.1.1",
+        "dns": "10.10.1.10, 10.10.1.11",
+        "description": "Staff LAN at Bellingham HQ; DHCP and DNS on NW-DC01.",
+    },
+    "contoso-ltd": {
+        "network": "10.20.5.0/24",
+        "name": "Contoso Works LAN",
+        "vlan": "5",
+        "gateway": "10.20.5.1",
+        "dns": "10.20.5.10",
+        "description": "Office and production LAN.",
+    },
+    "fabrikam-health": {
+        "network": "10.30.2.0/24",
+        "name": "Fabrikam Clinical VLAN 30",
+        "vlan": "30",
+        "gateway": "10.30.2.1",
+        "dns": "10.30.2.10",
+        "description": "Clinical workstation and records-server segment (PHI).",
+    },
+}
+
+#: Addresses that should be occupied even though no configuration claims them,
+#: e.g. infrastructure handed out by DHCP. status, hostname, description.
+IPAM_EXTRA_HOSTS: dict[str, list[tuple[str, str, str, str]]] = {
+    "northwind-traders": [
+        ("10.10.1.100", "reserved", "NW-DHCP-POOL", "Start of the DHCP pool (10.10.1.100–199)"),
+        ("10.10.1.199", "reserved", "NW-DHCP-POOL", "End of the DHCP pool"),
+        ("10.10.1.30", "static", "NW-PRN-SHIPPING", "Shipping label printer, DHCP reservation"),
+    ],
+    "contoso-ltd": [
+        ("10.20.5.100", "reserved", "CT-DHCP-POOL", "Start of the DHCP pool (10.20.5.100–220)"),
+        ("10.20.5.40", "static", "CT-SW-CORE", "Core switch management address"),
+    ],
+    "fabrikam-health": [
+        ("10.30.2.50", "reserved", "FH-DHCP-POOL", "Start of the DHCP pool (10.30.2.50–200)"),
+        ("10.30.2.60", "static", "FH-NURSE-STATION", "WOW cart, clinical VLAN only"),
+    ],
+}
+
+
+def seed_ipam(store: Store, counts: dict[str, dict[str, int]]) -> None:
+    """Give every organization one populated subnet.
+
+    Uses the real ``Ipam`` class so the on-disk shape is exactly what the app
+    writes at runtime. Addresses come from the configurations that already exist
+    in this organization, plus a few infrastructure rows.
+    """
+    from app.ipam import Ipam
+
+    ip = Ipam(store)
+    for org_id, spec in IPAM_SUBNETS.items():
+        try:
+            subnet = ip.create_subnet(org_id, spec["network"],
+                                      name=spec["name"], vlan=spec["vlan"],
+                                      gateway=spec["gateway"], dns=spec["dns"],
+                                      description=spec["description"],
+                                      actor=ADMIN)
+        except Exception as exc:      # a re-run without --reset
+            print(f"  skipped IPAM for {org_id}: {exc}")
+            continue
+
+        subnet_id = subnet["id"]
+
+        # One row per configuration that has an address inside this subnet.
+        for cfg in store.list_records(org_id, "configurations"):
+            address = str(cfg.get("primary_ip") or "").strip()
+            if not address or not address.startswith(spec["network"].split("/")[0][:6]):
+                continue
+            ctype = str(cfg.get("configuration_type") or "")
+            status = {
+                "Server": "device",
+                "Firewall": "gateway" if address == spec["gateway"] else "device",
+                "Router": "device",
+                "Switch": "device",
+                "NAS": "static",
+                "Workstation": "device",
+                "Printer": "static",
+                "VM": "vm",
+                "Cloud Service": "reserved",
+                "Application": "reserved",
+            }.get(ctype, "device")
+            ip.update_host(org_id, subnet_id, address, {
+                "status": status,
+                "hostname": cfg.get("hostname") or cfg.get("name", ""),
+                "description": cfg.get("name", ""),
+                "mac": cfg.get("mac_address", ""),
+                "model": cfg.get("model", ""),
+                "configuration_id": cfg["id"],
+            }, actor=ADMIN)
+
+        for address, status, hostname, description in IPAM_EXTRA_HOSTS.get(org_id, []):
+            ip.update_host(org_id, subnet_id, address, {
+                "status": status, "hostname": hostname, "description": description,
+            }, actor=ADMIN)
+
+        # Pretend a scan ran last week so the dashboard sorts sensibly.
+        # update_subnet() only accepts the editable fields, so stamp the scan
+        # time on disk directly — that is what apply_scan() would write.
+        from app.ipam import subnet_dir as _subnet_dir
+
+        meta_path = _subnet_dir(store, org_id) / f"{subnet_id}.json"
+        meta = read_json(meta_path, {}) or {}
+        meta["last_scan_at"] = iso(utcnow() - timedelta(days=7))
+        write_json(meta_path, meta)
+        counts.setdefault(spec.get("name") or org_id, {})["subnets"] = 1
+
+
+# ---------------------------------------------------------------------------
 
 
 def restamp_activity(store, span_days: int = 330) -> int:
@@ -2590,6 +2710,8 @@ def seed(store: Store) -> dict[str, dict[str, int]]:
                 },
                 actor=ADMIN,
             )
+
+    seed_ipam(store, counts)
 
     apply_timestamps(store)
 

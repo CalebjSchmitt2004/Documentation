@@ -116,9 +116,14 @@
       <span class="stamp">{{ rev.stamp[:15] }}</span>
       <span class="muted small">{{ rev.by }}</span>
       <span class="spacer"></span>
+      <button class="btn btn-sm btn-ghost" type="button"
+              data-rev-preview="{{ url_for('views.revision_preview', org_id=org.id, collection=collection, rec_id=rec.id, stamp=rev.stamp) }}"
+              data-rev-title="{{ rev.stamp[:15] }}"
+              data-rev-restore="{{ url_for('views.document_restore', org_id=org.id, doc_id=rec.id, stamp=rev.stamp) if collection == 'documents' else '' }}"
+              title="Preview this revision">Preview</button>
       {% if collection == 'documents' %}
       <form method="post" action="{{ url_for('views.document_restore', org_id=org.id, doc_id=rec.id, stamp=rev.stamp) }}"
-            onsubmit="return confirm('Restore this revision?')">
+            onsubmit="return confirm('Restore this revision? The current version is kept as its own revision.')">
         <button class="btn btn-sm btn-ghost" type="submit">Restore</button>
       </form>
       {% endif %}
@@ -137,3 +142,26 @@
   </div>
 </div>
 {% endif %}
+
+{# ------------------------- revision preview modal ------------------------- #}
+<div class="modal-backdrop" id="rev-modal">
+  <div class="modal wide">
+    <div class="modal-head">
+      <h2>Revision <span class="mono" id="rev-when"></span></h2>
+      <span class="spacer"></span>
+      <span class="muted small" id="rev-by"></span>
+      <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button>
+    </div>
+    <div class="modal-body" id="rev-body">
+      <p class="muted small">Loading…</p>
+    </div>
+    <div class="modal-foot">
+      <span class="muted small" id="rev-summary"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close-modal>Close</button>
+      <form method="post" id="rev-restore-form" class="hidden">
+        <button type="submit" class="btn btn-primary">{{ icon('history') }} Restore this revision</button>
+      </form>
+    </div>
+  </div>
+</div>

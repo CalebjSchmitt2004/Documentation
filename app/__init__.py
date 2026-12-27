@@ -31,6 +31,7 @@ def create_app(config_object: type = Config) -> Flask:
     from .auth_views import bp as auth_views_bp
     from .filters import register_filters
     from .onboarding import bp as onboarding_bp
+    from .ipam_views import bp as ipam_bp
     from .totp import bp as totp_bp
     from .views import bp as views_bp
 
@@ -39,6 +40,7 @@ def create_app(config_object: type = Config) -> Flask:
     app.register_blueprint(api_bp)
     app.register_blueprint(totp_bp)
     app.register_blueprint(onboarding_bp)
+    app.register_blueprint(ipam_bp)
 
     register_filters(app)
 

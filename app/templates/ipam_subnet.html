@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ subnet.network }} · IPAM · {{ app_name }}{% endblock %}
+
+{% block head %}
+<style>
+  .addr-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+  .addr {
+    width: 26px; height: 22px; border-radius: 3px; display: grid; place-items: center;
+    font-size: 9px; font-family: var(--mono); color: var(--text-3);
+    background: var(--surface-3); border: 1px solid var(--border);
+    text-decoration: none;
+  }
+  .addr:hover { outline: 2px solid var(--blue-600); outline-offset: 1px; text-decoration: none; }
+  .addr.in-use { color: #fff; border-color: transparent; }
+  .addr.in-use:hover { color: #fff; }
+  .addr.offline { opacity: .45; }
+  .st-free { background: var(--surface-3); border: 1px solid var(--border-strong); }
+  .st-device { background: var(--blue-600); }
+  .st-vm { background: #7c3aed; }
+  .st-container { background: #0891b2; }
+  .st-reserved { background: var(--orange-500); }
+  .st-gateway { background: #15803d; }
+  .st-dns { background: #0f766e; }
+  .st-dhcp { background: #a21caf; }
+  .st-static { background: #b45309; }
+  .st-offline { background: var(--muted); }
+  .ring { --pct: 0; width: 78px; height: 78px; border-radius: 50%; flex: 0 0 78px;
+    display: grid; place-items: center; position: relative;
+    background: conic-gradient(var(--blue-600) calc(var(--pct) * 1%), var(--surface-3) 0); }
+  .ring::after { content: ""; position: absolute; inset: 8px; border-radius: 50%;
+    background: var(--surface); }
+  .ring span { position: relative; z-index: 1; font-size: 15px; font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 9px; font-size: 11.5px; color: var(--text-3); }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block;
+    vertical-align: -1px; margin-right: 4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('ipam.dashboard') }}">IPAM</a>
+  <span class="sep">/</span>
+  {% if not single_org %}
+  <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+  <span class="sep">/</span>
+  {% endif %}
+  <span class="mono">{{ subnet.network }}</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('network') }} {{ subnet.get('name') or subnet.network }}</div>
+    <div class="page-sub">
+      <span class="mono">{{ subnet.network }}</span>
+      {% if subnet.get('vlan') %} · VLAN {{ subnet.vlan }}{% endif %}
+      {% if subnet.get('gateway') %} · gateway <span class="mono">{{ subnet.gateway }}</span>{% endif %}
+      · {{ stats.used }} of {{ stats.total }} used
+      {% if subnet.get('last_scan_at') %} · scanned {{ subnet.last_scan_at|ago }}{% else %} · never scanned{% endif %}
+    </div>
+  </div>
+  <div class="page-actions">
+    <form method="post" action="{{ url_for('ipam.subnet_scan', org_id=org.id, subnet_id=subnet.id) }}">
+      <button class="btn" type="submit" title="Probe every address">{{ icon('search') }} Scan subnet</button>
+    </form>
+    <button class="btn" data-open-modal="subnet-edit">{{ icon('edit') }} Edit</button>
+    <form method="post" action="{{ url_for('ipam.subnet_delete', org_id=org.id, subnet_id=subnet.id) }}"
+          onsubmit="return confirm('Delete subnet {{ subnet.network }} and all of its address data?')">
+      <button class="btn btn-danger-ghost" type="submit">{{ icon('trash') }} Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: minmax(0,1fr) minmax(0,330px)">
+  <div>
+    <div class="card">
+      <div class="card-head">
+        {{ icon('grid') }}<h3>Address space</h3>
+        <span class="spacer"></span>
+        <span class="muted small">{{ stats.percent }}% used</span>
+      </div>
+      <div class="card-body">
+        <div class="addr-grid">
+          {% for h in hosts %}
+            {% set st = h.get('status', 'free') %}
+            <a class="addr {{ 'in-use st-' ~ st if st != 'free' else 'st-free' }} {{ 'offline' if st == 'offline' }}"
+               href="#host-{{ h.address }}"
+               title="{{ h.address }}{% if h.get('hostname') %} · {{ h.hostname }}{% endif %} · {{ st }}">
+              {{ h.address.split('.')[-1] }}
+            </a>
+          {% endfor %}
+        </div>
+        {% if not hosts %}<p class="muted small mb-0">No addresses match this filter.</p>{% endif %}
+        <div class="legend mt-14">
+          {% for st in statuses %}
+          <span><i class="swatch st-{{ st }}"></i>{{ st }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        {{ icon('network') }}<h3>Addresses</h3>
+        <span class="spacer"></span>
+        <div class="tabs" style="border:0;margin:0">
+          {% for opt, label in [('all','All'), ('used','In use'), ('free','Free')] %}
+          <a class="tab {{ 'active' if show == opt }}"
+             href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id, show=opt, q=q) }}">{{ label }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="list-toolbar">
+        <form method="get" class="flex grow" style="gap:8px">
+          <input type="hidden" name="show" value="{{ show }}">
+          <div class="search-input" style="flex:0 1 280px">
+            {{ icon('search') }}
+            <input type="search" name="q" value="{{ q }}"
+                   placeholder="Address, hostname or note…">
+          </div>
+          <button class="btn btn-sm" type="submit">Filter</button>
+          {% if q %}<a class="btn btn-sm btn-ghost"
+             href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id, show=show) }}">Clear</a>{% endif %}
+        </form>
+        <span class="muted small">{{ hosts|length }} shown</span>
+      </div>
+      <div class="card-body flush">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Address</th><th>Status</th><th>Hostname</th>
+              <th>MAC</th><th>Seen on</th><th>Configuration</th><th class="actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for h in hosts %}
+            {% set st = h.get('status', 'free') %}
+            <tr id="host-{{ h.address }}">
+              <td class="mono primary">
+                <a href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id, q=h.address) }}">{{ h.address }}</a>
+              </td>
+              <td><span class="badge {{ 'ok' if st in ('device','gateway','dns') else ('muted' if st in ('free','offline') else 'info') }}">{{ st }}</span></td>
+              <td>{{ h.get('hostname') or '—' }}</td>
+              <td class="mono small muted">{{ h.get('mac') or '—' }}</td>
+              <td class="small muted">
+                {% if h.get('responded_to') %}{{ h.responded_to|join(', ') }}{% else %}—{% endif %}
+                {% if h.get('last_seen') %}<div>{{ h.last_seen|ago }}</div>{% endif %}
+              </td>
+              <td class="small">
+                {% if h.get('configuration_id') %}
+                <a href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=h.configuration_id) }}">
+                  {{ icon('server') }} open
+                </a>
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
+              <td class="actions">
+                <button class="icon-btn" data-open-modal="host-{{ loop.index }}" title="Edit">{{ icon('edit') }}</button>
+                {% if not h.get('configuration_id') and st != 'free' %}
+                <form method="post" style="display:inline"
+                      action="{{ url_for('ipam.host_promote', org_id=org.id, subnet_id=subnet.id, address=h.address) }}">
+                  <button class="icon-btn" type="submit" title="Create a configuration from this address"
+                          style="color:var(--blue-600)">{{ icon('plus') }}</button>
+                </form>
+                {% endif %}
+                {% if st != 'free' %}
+                <form method="post" style="display:inline"
+                      action="{{ url_for('ipam.host_release', org_id=org.id, subnet_id=subnet.id, address=h.address) }}"
+                      onsubmit="return confirm('Release {{ h.address }}?')">
+                  <button class="icon-btn" type="submit" title="Release">{{ icon('x') }}</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-head">{{ icon('grid') }}<h3>Utilisation</h3></div>
+      <div class="card-body flex" style="gap:14px">
+        <div class="ring" style="--pct: {{ stats.percent }}"><span>{{ stats.percent }}%</span></div>
+        <div>
+          <div class="small"><strong>{{ stats.used }}</strong> in use</div>
+          <div class="small muted">{{ stats.free }} free</div>
+          <div class="small muted">{{ stats.total }} usable</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">{{ icon('network') }}<h3>Subnet</h3></div>
+      <div class="card-body">
+        <div class="meta-grid" style="grid-template-columns:1fr">
+          <div class="meta-item"><span class="meta-key">Network</span>
+            <span class="meta-val mono">{{ subnet.network }}</span></div>
+          <div class="meta-item"><span class="meta-key">Name</span>
+            <span class="meta-val">{{ subnet.get('name') or '—' }}</span></div>
+          <div class="meta-item"><span class="meta-key">VLAN</span>
+            <span class="meta-val mono">{{ subnet.get('vlan') or '—' }}</span></div>
+          <div class="meta-item"><span class="meta-key">Gateway</span>
+            <span class="meta-val mono">{{ subnet.get('gateway') or '—' }}</span></div>
+          <div class="meta-item"><span class="meta-key">DNS</span>
+            <span class="meta-val mono">{{ subnet.get('dns') or '—' }}</span></div>
+          <div class="meta-item"><span class="meta-key">Source</span>
+            <span class="meta-val mono small">subnets/{{ subnet.id }}.json</span></div>
+        </div>
+        {% if subnet.get('description') %}<p class="small mt-14 mb-0">{{ subnet.description }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">{{ icon('server') }}<h3>Devices</h3>
+        <span class="spacer"></span><span class="badge">{{ stats.counts.get('device', 0) }}</span></div>
+      <div class="card-body">
+        {% set named = hosts|selectattr('hostname')|list %}
+        {% for h in named[:8] %}
+        <div class="related-item">
+          {{ icon('server') }}
+          <div style="min-width:0">
+            <a href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id, q=h.address) }}">{{ h.hostname|trim(26) }}</a>
+            <div class="sub mono">{{ h.address }}{% if h.get('mac') %} · {{ h.mac }}{% endif %}</div>
+          </div>
+        </div>
+        {% else %}
+        <p class="muted small mb-0">No named devices yet. Scan the subnet, then edit
+          an address to give it a hostname.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ---- edit subnet ---- #}
+<div class="modal-backdrop" id="subnet-edit">
+  <div class="modal">
+    <form method="post" action="{{ url_for('ipam.subnet_edit', org_id=org.id, subnet_id=subnet.id) }}">
+      <div class="modal-head"><h2>Edit {{ subnet.network }}</h2><span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field full">
+            <label class="lbl" for="e-name">Name</label>
+            <input type="text" id="e-name" name="name" value="{{ subnet.get('name', '') }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="e-vlan">VLAN</label>
+            <input type="text" id="e-vlan" name="vlan" value="{{ subnet.get('vlan', '') }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="e-gw">Gateway</label>
+            <input type="text" id="e-gw" name="gateway" value="{{ subnet.get('gateway', '') }}">
+          </div>
+          <div class="field full">
+            <label class="lbl" for="e-dns">DNS servers</label>
+            <input type="text" id="e-dns" name="dns" value="{{ subnet.get('dns', '') }}"
+                   placeholder="10.0.0.2, 10.0.0.3">
+          </div>
+          <div class="field full">
+            <label class="lbl" for="e-desc">Description</label>
+            <input type="text" id="e-desc" name="description" value="{{ subnet.get('description', '') }}">
+          </div>
+        </div>
+        <p class="hint mt-8 mb-0">The network range itself cannot be changed. Delete and
+          re-add to change the CIDR.</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('save') }} Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ---- edit hosts ---- #}
+{% for h in hosts %}
+<div class="modal-backdrop" id="host-{{ loop.index }}">
+  <div class="modal">
+    <form method="post" action="{{ url_for('ipam.host_edit', org_id=org.id, subnet_id=subnet.id, address=h.address) }}">
+      <div class="modal-head"><h2 class="mono">{{ h.address }}</h2><span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field">
+            <label class="lbl" for="s-{{ loop.index }}">Status</label>
+            <select id="s-{{ loop.index }}" name="status">
+              {% for st in statuses %}
+              <option value="{{ st }}" {{ 'selected' if h.get('status') == st }}>{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="lbl" for="hn-{{ loop.index }}">Hostname</label>
+            <input type="text" id="hn-{{ loop.index }}" name="hostname" value="{{ h.get('hostname', '') }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="mac-{{ loop.index }}">MAC address</label>
+            <input type="text" id="mac-{{ loop.index }}" name="mac" value="{{ h.get('mac', '') }}"
+                   placeholder="aa:bb:cc:dd:ee:ff" class="mono">
+          </div>
+          <div class="field">
+            <label class="lbl" for="own-{{ loop.index }}">Owner</label>
+            <input type="text" id="own-{{ loop.index }}" name="owner" value="{{ h.get('owner', '') }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="ven-{{ loop.index }}">Vendor</label>
+            <input type="text" id="ven-{{ loop.index }}" name="vendor" value="{{ h.get('vendor', '') }}">
+          </div>
+          <div class="field">
+            <label class="lbl" for="mod-{{ loop.index }}">Model</label>
+            <input type="text" id="mod-{{ loop.index }}" name="model" value="{{ h.get('model', '') }}">
+          </div>
+          <div class="field full">
+            <label class="lbl" for="des-{{ loop.index }}">Description</label>
+            <input type="text" id="des-{{ loop.index }}" name="description" value="{{ h.get('description', '') }}">
+          </div>
+        </div>
+        {% if h.get('responded_to') %}
+        <p class="hint mt-8 mb-0">Answered on: {{ h.responded_to|join(', ') }}
+          {% if h.get('last_seen') %} · last seen {{ h.last_seen|ago }}{% endif %}</p>
+        {% endif %}
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('save') }} Save address</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

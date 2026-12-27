@@ -96,10 +96,29 @@
 }
 
 /* ---------------------------------- icons --------------------------------- */
-svg.ico { width: 16px; height: 16px; flex: 0 0 auto; display: inline-block;
-  vertical-align: -3px; }
-.btn svg.ico { width: 15px; height: 15px; vertical-align: -2px; }
-.icon-btn svg.ico { width: 17px; height: 17px; vertical-align: 0; }
+svg.ico {
+  width: 16px; height: 16px; flex: 0 0 auto;
+  display: inline-block;
+  /* Only nudge the baseline for inline text flow. Anything that is a flex or
+     grid child centres its own box, and an extra vertical-align there just
+     pushes the glyph off-centre. */
+  vertical-align: -0.15em;
+}
+/* Centred by the parent, never by baseline maths. `overflow: visible` keeps
+   round line caps from being clipped, and the box is square so the flex
+   container centres the glyph, not just its frame. */
+.btn svg.ico,
+.icon-btn svg.ico,
+.tab svg.ico,
+.nav-item svg.ico,
+.user-item svg.ico {
+  vertical-align: middle;
+  display: block;
+  overflow: visible;
+  flex: 0 0 auto;
+}
+.btn svg.ico { width: 15px; height: 15px; }
+.icon-btn svg.ico { width: 17px; height: 17px; }
 .search-trigger svg.ico { width: 15px; height: 15px; }
 .search-input svg.ico { width: 14px; height: 14px; vertical-align: 0; }
 h1 svg.ico, h2 svg.ico, h3 svg.ico, .page-title svg.ico { width: 17px; height: 17px;
@@ -222,10 +241,62 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .sidebar.collapsed { width: var(--sidebar-w-collapsed); flex-basis: var(--sidebar-w-collapsed); }
 .sidebar.collapsed .brand-name,
 .sidebar.collapsed .nav-section,
-.sidebar.collapsed .nav-item span:not(.ico):not(.count),
 .sidebar.collapsed .nav-item .count { display: none; }
+/* Labels are clipped rather than removed: a collapsed icon still needs an
+   accessible name, and app.js reads the same text for the hover tooltip. */
+.sidebar.collapsed .nav-item > span:not(.ico):not(.count):not(.org-dot) {
+  position: absolute; width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden; white-space: nowrap;
+  clip: rect(0 0 0 0); clip-path: inset(50%);
+}
+/* The current-organization row is avatar-only when collapsed. */
+.sidebar.collapsed .nav-org-title { gap: 0; }
 .sidebar.collapsed .nav-org-children { display: none !important; }
 .sidebar.collapsed .nav-item { justify-content: center; padding: 9px 0; }
+
+/* ---------------------- collapsed rail tooltips -------------------------- */
+/* One floating bubble for the whole rail, positioned by app.js and appended to
+   <body> so the sidebar's own `overflow-x: hidden` cannot clip it. Only shown
+   while collapsed, so it never duplicates a visible label. */
+.nav-tip {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 80;
+  width: max-content;
+  max-width: min(300px, 55vw);
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  background: #06202f;
+  color: #f2f7fb;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 4px 14px rgba(4, 14, 22, .34);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .12s ease;
+}
+.nav-tip.show { opacity: 1; visibility: visible; }
+/* caret on the rail-facing edge */
+.nav-tip::before {
+  content: "";
+  position: absolute;
+  top: 50%; left: -4px;
+  transform: translateY(-50%) rotate(45deg);
+  width: 7px; height: 7px;
+  background: #06202f;
+  border-left: 1px solid rgba(255,255,255,.12);
+  border-bottom: 1px solid rgba(255,255,255,.12);
+}
+.nav-tip.flip::before {
+  left: auto; right: -4px;
+  border-left: 0; border-bottom: 0;
+  border-right: 1px solid rgba(255,255,255,.12);
+  border-top: 1px solid rgba(255,255,255,.12);
+}
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -244,8 +315,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 }
 .icon-btn {
   width: 32px; height: 32px; border-radius: var(--radius);
-  display: grid; place-items: center; border: 1px solid transparent;
+  display: inline-grid; place-items: center; border: 1px solid transparent;
   background: none; color: var(--text-2); cursor: pointer; padding: 0;
+  vertical-align: middle; line-height: 1;
 }
 .icon-btn:hover { background: var(--surface-3); color: var(--text); }
 .icon-btn svg { width: 17px; height: 17px; }
@@ -316,7 +388,11 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .btn-danger-ghost:hover { background: var(--danger-bg); border-color: var(--danger); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn-ghost:hover { background: var(--surface-3); }
-.btn-sm { height: 27px; padding: 0 9px; font-size: 12.5px; }
+.btn-sm { height: 27px; padding: 0 9px; font-size: 12.5px; gap: 5px; }
+.btn-sm svg.ico { width: 14px; height: 14px; }
+/* flex centred: the icon and label are both flex children, so neither can
+   ride the text baseline */
+.btn { line-height: 1; }
 .btn-block { width: 100%; }
 .btn[disabled] { opacity: .5; pointer-events: none; }
 
@@ -422,7 +498,12 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 table.data td.primary a { font-weight: 500; }
 table.data td.mono { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
 table.data td.num { text-align: right; }
-table.data td.actions { text-align: right; white-space: nowrap; }
+table.data td.actions {
+  text-align: right; white-space: nowrap;
+  /* a row of icon buttons, never a vertical stack */
+  display: flex; justify-content: flex-end; align-items: center; gap: 2px;
+}
+table.data td.actions > form { display: inline-flex; margin: 0; }
 table.data td.actions .icon-btn { opacity: 0; }
 table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
 .row-check { width: 34px; }
@@ -1046,3 +1127,36 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 2px; }
 .settings-switch > span { display: flex; flex-direction: column; gap: 2px; }
 .settings-switch strong { font-size: var(--fs); font-weight: 600; }
 .d-block { display: block; }
+
+/* ------------------------- revision preview modal ------------------------- */
+.rev-fields { font-size: 12.5px; }
+.rev-fields td { vertical-align: top; padding: 6px 10px; }
+.rev-fields .diff-del-cell {
+  background: var(--danger-bg); color: var(--danger);
+  font-family: var(--mono); font-size: 11.5px; word-break: break-word;
+}
+.rev-fields .diff-ins-cell {
+  background: var(--ok-bg); color: var(--ok);
+  font-family: var(--mono); font-size: 11.5px; word-break: break-word;
+}
+.rev-diff {
+  font-family: var(--mono); font-size: 12px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px; max-height: 320px; overflow-y: auto;
+}
+.rev-diff .diff-del {
+  background: var(--danger-bg); color: var(--danger);
+  text-decoration: line-through; text-decoration-thickness: 1px;
+}
+.rev-diff .diff-ins {
+  background: var(--ok-bg); color: var(--ok); font-weight: 600;
+}
+details summary {
+  cursor: pointer; user-select: none; padding: 4px 0;
+}
+details summary:hover { color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-tip { transition: none; }
+}

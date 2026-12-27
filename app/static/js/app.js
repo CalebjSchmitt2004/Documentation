@@ -41,8 +41,10 @@
     toggle.addEventListener("click", () => {
       if (window.innerWidth <= 860) {
         sidebar.classList.toggle("mobile-open");
+        if (typeof hideNavTip === "function") hideNavTip();
       } else {
         sidebar.classList.toggle("collapsed");
+        if (typeof hideNavTip === "function") hideNavTip();
         try {
           localStorage.setItem(KEY_SIDEBAR,
             sidebar.classList.contains("collapsed") ? "collapsed" : "open");
@@ -60,6 +62,89 @@
       node.classList.toggle("open");
     });
   });
+
+  /* ------------------ tooltips for the collapsed sidebar ------------------ */
+  /* When the rail is collapsed only icons are visible, so hovering (or
+     tab-focusing) an item shows its label. The bubble lives on <body> so the
+     sidebar's own overflow clipping cannot cut it off, and the text comes from
+     the same span the expanded rail shows — one source of truth per item. */
+  const navTip = document.createElement("div");
+  navTip.className = "nav-tip";
+  navTip.setAttribute("role", "presentation");
+  navTip.setAttribute("aria-hidden", "true");
+  document.body.appendChild(navTip);
+  let navTipFor = null;
+  let navTipTimer = null;
+
+  function hideNavTip() {
+    clearTimeout(navTipTimer);
+    navTipTimer = null;
+    navTip.classList.remove("show");
+    navTipFor = null;
+  }
+
+  /* The visible label of a nav entry, or "" for a section heading/spacer. */
+  function navItemLabel(item) {
+    if (item.classList.contains("brand")) {
+      const name = item.querySelector(".brand-name");
+      return name ? name.textContent.replace(/\.$/, "").trim() : "";
+    }
+    const span = Array.from(item.children).find(
+      (el) => el.tagName === "SPAN" &&
+        !el.classList.contains("ico") &&
+        !el.classList.contains("count") &&
+        !el.classList.contains("org-dot")
+    );
+    if (!span) return "";
+    return (span.textContent || "").trim();
+  }
+
+  function placeNavTip(item) {
+    const label = navItemLabel(item);
+    if (!label) return;
+    navTipFor = item;
+    navTip.textContent = label;
+    navTip.classList.add("show");
+    const r = item.getBoundingClientRect();
+    const box = navTip.getBoundingClientRect();
+    const gap = 12;                       // clears the caret
+    let top = r.top + r.height / 2 - box.height / 2;
+    top = Math.max(6, Math.min(top, window.innerHeight - box.height - 6));
+    let left = r.right + gap;
+    if (left + box.width > window.innerWidth - 6) {
+      left = Math.max(6, r.left - box.width - gap);   // flip to the left
+    }
+    navTip.classList.toggle("flip", left < r.left);
+    navTip.style.top = top + "px";
+    navTip.style.left = left + "px";
+  }
+
+  /* Short delay so sweeping down the rail does not flash a bubble per icon. */
+  function queueNavTip(item) {
+    if (!sidebar || !sidebar.classList.contains("collapsed")) return;
+    if (item === navTipFor) return;
+    clearTimeout(navTipTimer);
+    navTip.classList.remove("show");
+    navTipFor = null;
+    if (!navItemLabel(item)) return;
+    navTipTimer = setTimeout(() => placeNavTip(item), 170);
+  }
+
+  if (sidebar) {
+    sidebar.addEventListener("mouseover", (ev) => {
+      const item = ev.target.closest(".nav-item, .brand");
+      if (item) queueNavTip(item);
+    });
+    sidebar.addEventListener("mouseleave", hideNavTip);
+    sidebar.addEventListener("focusin", (ev) => {
+      const item = ev.target.closest(".nav-item, .brand");
+      if (item && sidebar.classList.contains("collapsed")) placeNavTip(item);
+    });
+    sidebar.addEventListener("focusout", hideNavTip);
+    sidebar.addEventListener("click", hideNavTip);
+    sidebar.addEventListener("scroll", hideNavTip, { passive: true });
+    window.addEventListener("resize", hideNavTip);
+  }
 
   /* -------------------------------- toasts -------------------------------- */
   function toast(message, kind = "info", timeout = 4200) {
@@ -468,6 +553,172 @@
       }
     });
   }
+
+
+  /* --------------------------- revision preview --------------------------- */
+  (function () {
+    const modal = document.getElementById("rev-modal");
+    if (!modal) return;
+    const body = document.getElementById("rev-body");
+    const whenEl = document.getElementById("rev-when");
+    const byEl = document.getElementById("rev-by");
+    const summary = document.getElementById("rev-summary");
+    const restoreForm = document.getElementById("rev-restore-form");
+
+    function esc(text) {
+      const d = document.createElement("div");
+      d.textContent = text == null ? "" : String(text);
+      return d.innerHTML;
+    }
+
+    // A cheap word diff: enough to make "what changed" obvious without shipping
+    // a diff library. Falls back to whole-string when there is no commonality.
+    function diffWords(oldText, newText) {
+      const a = String(oldText || "").split(/(\s+)/);
+      const b = String(newText || "").split(/(\s+)/);
+      const at = (arr, i) => (i < arr.length ? arr[i] : undefined);
+      const out = [];
+      let i = 0, j = 0;
+      while (i < a.length || j < b.length) {
+        if (at(a, i) === at(b, j)) { out.push(["same", at(a, i)]); i++; j++; continue; }
+        // look ahead for a re-sync point
+        let resync = -1;
+        for (let k = 1; k <= 6 && resync < 0; k++) {
+          if (at(a, i + k) !== undefined && at(a, i + k) === at(b, j)) resync = i + k;
+          else if (at(b, j + k) !== undefined && at(b, j + k) === at(a, i)) resync = -(j + k);
+        }
+        if (resync > 0) {
+          while (i < resync) { out.push(["del", at(a, i)]); i++; }
+        } else if (resync < 0) {
+          const target = -resync;
+          while (j < target) { out.push(["ins", at(b, j)]); j++; }
+        } else {
+          if (i < a.length) { out.push(["del", at(a, i)]); i++; }
+          if (j < b.length) { out.push(["ins", at(b, j)]); j++; }
+        }
+      }
+      return out;
+    }
+
+    function renderDiff(oldText, newText) {
+      const parts = diffWords(oldText, newText);
+      const wrap = document.createElement("div");
+      wrap.className = "rev-diff";
+      let unchangedRun = 0;
+      parts.forEach(([kind, text]) => {
+        if (text === undefined) return;
+        if (kind === "same") {
+          unchangedRun++;
+          // collapse long stretches of unchanged prose to keep the diff readable
+          if (unchangedRun > 24) return;
+          wrap.appendChild(document.createTextNode(text));
+          return;
+        }
+        unchangedRun = 0;
+        const el = document.createElement("span");
+        el.className = kind === "ins" ? "diff-ins" : "diff-del";
+        el.textContent = text;
+        wrap.appendChild(el);
+      });
+      return wrap;
+    }
+
+    function showRevision(payload, restoreUrl) {
+      whenEl.textContent = payload.stamp || "";
+      byEl.textContent = payload.by ? "by " + payload.by : "";
+      body.innerHTML = "";
+
+      const bits = [];
+      if (payload.changed && payload.changed.length) {
+        bits.push(payload.changed.length + " field" +
+                  (payload.changed.length === 1 ? "" : "s") + " changed");
+      }
+      if (payload.body_changed) bits.push("body changed");
+      summary.textContent = bits.length ? bits.join(" · ") : "No textual difference";
+
+      if (payload.changed && payload.changed.length) {
+        const table = document.createElement("table");
+        table.className = "data rev-fields";
+        const thead = document.createElement("thead");
+        thead.innerHTML = "<tr><th>Field</th><th>Was</th><th>Now</th></tr>";
+        table.appendChild(thead);
+        const tbody = document.createElement("tbody");
+        payload.changed.forEach((c) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            "<td class='mono small'>" + esc(c.field) + "</td>" +
+            "<td class='diff-del-cell'>" + (c.old ? esc(c.old) : "<span class='muted'>—</span>") + "</td>" +
+            "<td class='diff-ins-cell'>" + (c.new ? esc(c.new) : "<span class='muted'>—</span>") + "</td>";
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        body.appendChild(table);
+      }
+
+      if (payload.has_body) {
+        const heading = document.createElement("div");
+        heading.className = "form-section-head mt-14";
+        heading.textContent = payload.body_changed
+          ? "Body — red is removed, green is added"
+          : "Body (unchanged)";
+        body.appendChild(heading);
+
+        if (payload.body_changed) {
+          body.appendChild(renderDiff(payload.old_body, payload.new_body));
+        }
+
+        const details = document.createElement("details");
+        details.className = "mt-14";
+        const sum = document.createElement("summary");
+        sum.className = "small muted";
+        sum.textContent = "Show the full revision as it was";
+        details.appendChild(sum);
+        const rendered = document.createElement("div");
+        rendered.className = "doc-body mt-8";
+        rendered.innerHTML = payload.old_body_html || "<p class='muted'>Empty.</p>";
+        details.appendChild(rendered);
+        body.appendChild(details);
+      } else if (!payload.changed || !payload.changed.length) {
+        const p = document.createElement("p");
+        p.className = "muted small mb-0";
+        p.textContent = "This revision has no differences from the current version.";
+        body.appendChild(p);
+      }
+
+      if (restoreUrl && payload.restorable) {
+        restoreForm.action = restoreUrl;
+        restoreForm.classList.remove("hidden");
+      } else {
+        restoreForm.classList.add("hidden");
+      }
+
+      modal.classList.add("open");
+    }
+
+    document.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-rev-preview]");
+      if (!btn) return;
+      ev.preventDefault();
+      body.innerHTML = "<p class='muted small'>Loading…</p>";
+      whenEl.textContent = btn.dataset.revTitle || "";
+      byEl.textContent = "";
+      summary.textContent = "";
+      modal.classList.add("open");
+      try {
+        const res = await fetch(btn.dataset.revPreview, {
+          headers: { Accept: "application/json" },
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        showRevision(await res.json(), btn.dataset.revRestore);
+      } catch (err) {
+        body.innerHTML = "";
+        const p = document.createElement("p");
+        p.className = "muted small mb-0";
+        p.textContent = "Could not load that revision (" + err.message + ").";
+        body.appendChild(p);
+      }
+    });
+  })();
 
   /* ------------------------------ live expiry ----------------------------- */
   $$("[data-copy-target]").forEach((btn) => {

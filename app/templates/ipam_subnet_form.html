@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Add subnet · {{ org.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('ipam.dashboard') }}">IPAM</a><span class="sep">/</span>
+  <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+  <span class="sep">/</span><span>Add subnet</span>
+</div>
+
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('plus') }} Add subnet</div>
+    <div class="page-sub">Every usable address in the range becomes a row you can
+      annotate, scan and promote into a configuration.</div>
+  </div>
+</div>
+
+<form method="post">
+  <div class="grid-2" style="grid-template-columns: minmax(0,1fr) minmax(0,340px)">
+    <div class="card">
+      <div class="card-head"><h3>Network</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field full">
+            <label class="lbl" for="network">Network (CIDR) <span class="req">*</span></label>
+            <input type="text" id="network" name="network" required autofocus
+                   class="mono" spellcheck="false"
+                   value="{{ values.get('network', '') }}" placeholder="10.0.20.0/24">
+            <span class="hint">IPv4 only. Up to 4,094 hosts — a /20 or smaller.</span>
+          </div>
+          <div class="field">
+            <label class="lbl" for="name">Name</label>
+            <input type="text" id="name" name="name"
+                   value="{{ values.get('name', '') }}" placeholder="Office LAN">
+          </div>
+          <div class="field">
+            <label class="lbl" for="vlan">VLAN</label>
+            <input type="text" id="vlan" name="vlan" class="mono"
+                   value="{{ values.get('vlan', '') }}" placeholder="20">
+          </div>
+          <div class="field">
+            <label class="lbl" for="gateway">Gateway</label>
+            <input type="text" id="gateway" name="gateway" class="mono"
+                   value="{{ values.get('gateway', '') }}" placeholder="10.0.20.1">
+            <span class="hint">Marked as <code>gateway</code> automatically.</span>
+          </div>
+          <div class="field">
+            <label class="lbl" for="dns">DNS servers</label>
+            <input type="text" id="dns" name="dns" class="mono"
+                   value="{{ values.get('dns', '') }}" placeholder="10.0.20.2, 10.0.20.3">
+            <span class="hint">Comma separated; marked as <code>dns</code>.</span>
+          </div>
+          <div class="field full">
+            <label class="lbl" for="description">Description</label>
+            <input type="text" id="description" name="description"
+                   value="{{ values.get('description', '') }}"
+                   placeholder="What lives on this network?">
+          </div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <label class="checkbox-row" style="margin:0">
+          <input type="checkbox" name="scan_now" value="1" checked>
+          <span class="small">Scan the subnet now to discover devices</span>
+        </label>
+        <span class="spacer"></span>
+        <a class="btn" href="{{ url_for('ipam.dashboard') }}">Cancel</a>
+        <button class="btn btn-primary" type="submit">{{ icon('plus') }} Add subnet</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">{{ icon('alert') }}<h3>Before you scan</h3></div>
+      <div class="card-body">
+        <p class="small muted">
+          A scan sends a TCP connection attempt to each of these ports on every
+          address in the range, then falls back to ICMP where nothing answers:
+        </p>
+        <p class="mono small">80, 443, 22, 445, 8080, 8443, 3389, 53</p>
+        <p class="small muted mb-0">
+          That is how printers and firewalled hosts get found when ping is blocked.
+          Only scan networks you own or are responsible for.
+        </p>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

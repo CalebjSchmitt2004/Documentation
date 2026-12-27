@@ -1,0 +1,41 @@
+{# Shared upload dialog.
+   Files are uploaded, never "created", so every entry point uses this modal
+   rather than linking to a create form. Include with: {% include
+   "partials/upload_modal.html" %} inside a template that has `org` in context. #}
+<div class="modal-backdrop" id="upload-modal">
+  <div class="modal">
+    <form method="post" action="{{ url_for('views.attachment_upload', org_id=org.id) }}"
+          enctype="multipart/form-data">
+      <div class="modal-head">
+        <h2>Upload files</h2>
+        <span class="spacer"></span>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close">
+          {{ icon('x') }}
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="dropzone" data-input="upload-input">
+          {{ icon('upload') }}
+          <div><strong>Click to choose files</strong> or drag and drop</div>
+          <div class="small">Stored byte-for-byte · any file type</div>
+          <div class="small mono mt-8" data-file-name></div>
+          <input type="file" id="upload-input" name="file" multiple class="hidden">
+        </div>
+        <div class="field mt-14">
+          <label class="lbl" for="upload-desc">Description</label>
+          <input type="text" id="upload-desc" name="description"
+                 placeholder="What is this file?">
+        </div>
+        <div class="field mt-14">
+          <label class="lbl" for="upload-tags">Tags</label>
+          <input type="text" id="upload-tags" name="tags"
+                 placeholder="installer, driver, export">
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ icon('upload') }} Upload</button>
+      </div>
+    </form>
+  </div>
+</div>

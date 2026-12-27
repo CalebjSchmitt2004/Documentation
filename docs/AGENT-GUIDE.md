@@ -1,15 +1,15 @@
-# Agent guide — working with the vault
+# Agent guide
 
-This vault is designed so an AI agent can read and write it without special
-tooling. Three access paths, all backed by the same data:
+How to read and write this vault from a script or an AI agent. There are two
+ways in, and they see the same data:
 
-| Path | Best for |
+| Way in | Use it for |
 | --- | --- |
-| The filesystem under `data/` | Reading everything at once, `grep`, bulk analysis, embeddings |
-| `GET /api/v1/schema` | Discovering exact field names and types |
+| The files under `data/` | Reading everything at once, `grep`, bulk analysis, embeddings |
 | The REST API | Creating, updating, uploading, searching |
 
-Set these first:
+`GET /api/v1/schema` tells you the exact field names and types for every
+collection, so you never have to guess.
 
 ```bash
 export DOCS_USER=admin
@@ -17,134 +17,147 @@ export DOCS_PASSWORD='…'
 export DOCS_URL=http://127.0.0.1:8080
 ```
 
+`jq` is used throughout the examples. Any URL containing `[` or `]` needs
+`curl -g`, or curl reads the brackets as a glob and sends an empty request.
+
 ---
 
-## 1. Reading the filesystem
+## Reading the files
 
 ```
 data/
-  index.json                     flat list of every record
-  activity.jsonl                 one JSON object per line, newest last
+  index.json                    every record, flattened into one list
+  activity.jsonl                audit log, one JSON object per line, oldest first
+  settings.json                 branding and appearance
   flexible_asset_types/<id>.json
   organizations/<org-id>/
     organization.json
-    <collection>/<id>.json
-    documents/<id>.md            ← document bodies
-    attachments/files/<id>__<name>   ← original bytes
+    <collection>/<id>.json      configurations, contacts, passwords, …
+    documents/<id>.md           document bodies, real Markdown
+    attachments/files/<id>__<original-name>    exact original bytes
+    subnets/<id>.json, <id>.hosts.json         IPAM
     revisions/<collection>/<id>/<timestamp>.json
+  trash/<timestamp>-<collection>-<id>/
 ```
 
-### The index is the fastest way in
+### Start with the index
+
+`data/index.json` is a flat list of every record, so one `jq` beats ten `find`s:
 
 ```bash
 jq -r '.entries[] | "\(.collection)\t\(.organization)\t\(.title)\t\(.url)"' data/index.json
-jq '.entries[] | select(.collection=="documents") | .search_text' data/index.json
+jq -r '.entries[] | select(.collection=="documents") | .search_text' data/index.json | head
 ```
 
 Each entry has `type`, `collection`, `id`, `organization_id`, `organization`,
 `title`, `subtitle`, `updated_at`, `tags`, `url`, and — for documents — a
-`search_text` excerpt of the Markdown body.
+`search_text` excerpt of the body.
 
-If you write files directly, rebuild the index afterwards:
+The index is a **cache**. If you write files by hand, rebuild it afterwards:
 
 ```bash
 curl -u "$DOCS_USER:$DOCS_PASSWORD" -X POST "$DOCS_URL/settings/reindex"
 ```
 
-### Documents are Markdown
+### Documents are just Markdown
 
 ```bash
-# every runbook with a heading mentioning firewall
+# every runbook that mentions a firewall
 grep -ril "firewall" data/organizations/*/documents/*.md
 
 # read one
 cat data/organizations/northwind-traders/documents/doc_firewall_rules_summary.md
 ```
 
-### Attachments are the exact original file
+### Attachments are the original file, byte for byte
 
 The metadata JSON records `filename`, `stored_name`, `size`, `mime_type` and
-`extension`; the bytes live at `attachments/files/<stored_name>`.
+`extension`; the bytes live next to it in `attachments/files/<stored_name>`.
 
 ---
 
-## 2. Discovering the schema
+## Asking for the schema
 
 ```bash
-curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/schema" | jq '.fields.configurations'
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/schema" \
+  | jq '.fields.configurations'
 ```
 
-The response contains, for every collection, the field list with `name`,
-`label`, `kind`, `options`, `required` and `in_table` — the same definitions the
-web forms use — plus the on-disk layout and the expiration sources.
+For every collection you get `name`, `label`, `kind`, `options`, `required` and
+`in_table` — the same definitions the web forms use — plus the on-disk layout and
+where expiration dates come from.
 
 ---
 
-## 3. API conventions
+## Calling the API
 
-* Envelope: `{"data": {"id", "type", "attributes", "relationships"}}`
-* Pagination: `?page[number]=1&page[size]=50` (`page`/`page_size` also accepted)
-* Filtering: `?filter[name]=DC01` (substring, case-insensitive), plus
+Same Basic Auth as the web UI. A few conventions:
+
+- Envelope: `{"data": {"id", "type", "attributes", "relationships"}}`
+- Paging: `?page[number]=1&page[size]=50` (`page` / `page_size` also work).
+  URLs with brackets need `curl -g`, or curl silently sends an empty request
+- Filtering: `?filter[name]=DC01` (substring, case-insensitive), plus
   `?organization_id=…`
-* Sorting: `?sort=name` or `?sort=-updated_at`
-* Errors: `{"errors":[{"status","title","detail"}]}` with 404/422
+- Sorting: `?sort=name` or `?sort=-updated_at`
+- Errors: `{"errors":[{"status","title","detail"}]}` with 404 or 422
 
-Resource names for `/api/v1/{resource}`: `organizations`, `configurations`,
+Resources live at `/api/v1/{resource}`: `organizations`, `configurations`,
 `contacts`, `locations`, `passwords`, `domains`, `ssl-certificates`,
 `flexible-assets`, `flexible-asset-types`, `documents`, `attachments`,
 `networks`, `vendors`, `websites`, `checklists`.
 
-### Examples that work
+### Recipes
 
 ```bash
-# 1. every organization, newest first
+# every organization, newest first
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
   "$DOCS_URL/api/v1/organizations?sort=-updated_at" | jq '.data[].attributes.name'
 
-# 2. configurations of one client, filtered and paged
-curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
+# one client's servers, filtered and paged
+curl -sg -u "$DOCS_USER:$DOCS_PASSWORD" \
   "$DOCS_URL/api/v1/configurations?organization_id=northwind-traders&filter[name]=DC&page[size]=5" \
   | jq '.data[] | {id, name: .attributes.name, ip: .attributes.primary_ip}'
 
-# 3. create a server
+# create a server
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" -X POST -H 'Content-Type: application/json' \
   -d '{"data":{"attributes":{"organization_id":"northwind-traders","name":"NW-DC03",
        "configuration_type":"Server","serial_number":"ABC123","primary_ip":"10.10.1.12"}}}' \
   "$DOCS_URL/api/v1/configurations" | jq '.data.id'
 
-# 4. write a document (body goes to <id>.md on disk)
+# write a document (the body lands in <id>.md on disk)
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" -X POST -H 'Content-Type: application/json' \
   -d '{"data":{"attributes":{"organization_id":"northwind-traders",
        "name":"Patch Window Policy","folder":"Procedures",
        "body_markdown":"# Patch Window\n\nEvery second Tuesday, 20:00–23:00."}}}' \
   "$DOCS_URL/api/v1/documents" | jq '.data.id'
 
-# 5. upload an installer and get its exact bytes back
+# upload a file, then prove the bytes came back unchanged
 ATT=$(curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
   -F organization_id=northwind-traders -F file=@./setup.exe \
   "$DOCS_URL/api/v1/attachments/upload" | jq -r '.data.id')
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
   "$DOCS_URL/api/v1/attachments/$ATT/download" -o setup-roundtrip.exe
 
-# 6. what expires in the next 60 days
+# what expires in the next 60 days
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
   "$DOCS_URL/api/v1/expirations?within_days=60" | jq '.data[] | {title, date, days}'
 ```
 
-### Reading a document body
+### Document bodies
 
-`GET /api/v1/documents/{id}` includes `attributes.body_markdown`. `PATCH` with
-`body_markdown` rewrites the `.md` file and snapshots the previous version.
+`GET /api/v1/documents/{id}` includes `attributes.body_markdown`. `PATCH` it and
+the `.md` file is rewritten, with the previous version snapshotted first.
 
 ---
 
-## Field notes per collection
+## Fields, collection by collection
 
-The authoritative list is `/api/v1/schema` or `app/schemas.py`. Quick reference:
+The authoritative list is always `/api/v1/schema` or `app/schemas.py`. This is
+the quick reference:
 
-**configurations** — `name`, `configuration_type` (Server, Workstation, Firewall,
-Router, Switch, Access Point, Printer, NAS, VM, Cloud Service, Application,
-Mobile Device, UPS, Other), `status`, `model`, `serial_number`,
+**configurations** — `name`, `configuration_type` (Server, Workstation,
+Firewall, Router, Switch, Access Point, Printer, NAS, SAN, VM, Cloud Service,
+Application, Mobile Device, UPS, Other), `status`, `model`, `serial_number`,
 `operating_system`, `primary_ip`, `mac_address`, `hostname`, `cpu`, `ram`,
 `storage`, `capacity_tb`, `port_count`, `firmware`, `host`, `assigned_to`,
 `purchased_at`, `warranty_expires_at`, `rmm_link`, `psa_link`, `licence_key`,
@@ -182,49 +195,73 @@ Security, Disaster Recovery, Projects, Vendor Notes), `tags`, plus the body in
 
 **websites** — `name`, `url`, `hosting_provider`, `cms`, `admin_url`, `status`.
 
-**checklists** — `name`, `steps` (list of `{label, done}`), `description`.
+**checklists** — `name`, `steps` (a list of `{label, done}`), `description`.
 
 **flexible_assets** — `name`, `flexible_asset_type_id`,
-`flexible_asset_type_name`, plus whatever fields the type defines.
+`flexible_asset_type_name`, plus whatever fields that type defines.
 
-Every record also has `id`, `organization_id`, `created_at`, `created_by`,
-`updated_at`, `updated_by`, `revision`, `archived`, `tags`, `related_ids`.
+Every record also carries `id`, `organization_id`, `created_at`, `created_by`,
+`updated_at`, `updated_by`, `revision`, `archived`, `tags` and `related_ids`.
+
+### IPAM
+
+Subnets and addresses are not regular records, so they have their own reads:
+
+```bash
+# every organization's subnets, with utilisation
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/ipam" | jq
+
+# one subnet: metadata, stats and every address row
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
+  "$DOCS_URL/api/v1/ipam/northwind-traders/sub_10_10_1_0_24" | jq '.data.hosts[] | select(.status != "free")'
+```
+
+Address statuses: `free`, `device`, `vm`, `container`, `reserved`, `gateway`,
+`dns`, `dhcp`, `static`, `offline`.
 
 ---
 
 ## Related items
 
-`related_ids` is a list of `"<collection>:<id>"` strings, e.g.
-`["configurations:cfg_…", "passwords:pwd_…"]`. The UI shows links from both
-sides; when you write the API you only need to set one direction.
-
-## House rules if you are editing on disk
-
-1. Keep the file names — `<id>.json` and `<id>.md`. IDs are referenced by
-   `related_ids` and by `index.json`.
-2. Do not delete inside `revisions/` if you want history.
-3. After any direct write, `POST /settings/reindex` (or
-   `python manage.py reindex`) so search and list views see your change.
-4. `python manage.py verify` checks that every JSON, `.md` and attachment is
-   readable and that no attachment metadata points at a missing file.
+`related_ids` is a list of `"<collection>:<id>"` strings, for example
+`["configurations:cfg_nw_dc01", "passwords:pwd_nw_domain_admin"]`. The UI shows
+the link from both sides, so when writing you only need to set one direction.
 
 ---
 
-## 10. Talking to it in the upstream (IT Glue) dialect
+## Rules if you edit files directly
 
-If the agent already knows the IT Glue API, nothing new needs learning:
+1. **Keep the file names.** `<id>.json` and `<id>.md` *are* the IDs; other
+   records point at them through `related_ids` and `index.json`.
+2. **Do not delete anything in `revisions/`** unless you want to lose history.
+3. **Reindex after writing.** `POST /settings/reindex`, or
+   `python manage.py reindex`. Otherwise search and list views will not see it.
+4. **Verify when you are done.** `python manage.py verify` checks that every
+   JSON, `.md` and attachment is readable and that no metadata points at a
+   missing file.
+
+---
+
+## Speaking the upstream (IT Glue) dialect
+
+If the agent already knows the IT Glue API, nothing new to learn. Ask for the
+upstream shape and you get kebab-case attributes and upstream pagination links:
 
 ```bash
-# kebab-case attributes, upstream pagination links
-curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
+# per request
+curl -sg -u "$DOCS_USER:$DOCS_PASSWORD" \
   -H 'Accept: application/vnd.api+json' \
   "$DOCS_URL/api/v1/configurations?page[number]=1&page[size]=25&sort=-updated-at" | jq
 
-# same thing with a query param
+# or with a query param
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
   "$DOCS_URL/api/v1/passwords?format=itglue&filter[name]=domain" | jq
+```
 
-# write with upstream attribute names
+Incoming payloads are translated too, so a script written against IT Glue can
+create records here unchanged:
+
+```bash
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" -X POST -H 'Content-Type: application/json' \
   -d '{"data":{"attributes":{
        "organization-id":"northwind-traders","name":"NW-NAS02",
@@ -232,7 +269,7 @@ curl -s -u "$DOCS_USER:$DOCS_PASSWORD" -X POST -H 'Content-Type: application/jso
   "$DOCS_URL/api/v1/configurations" | jq
 ```
 
-Reference resources for populating dropdowns:
+Reference lists for populating dropdowns:
 
 ```bash
 curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/configuration-types" | jq '.data[].id'
@@ -241,12 +278,10 @@ curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/document-folders" | jq 
 ```
 
 `GET /api/v1/itglue` returns the full mapping: which upstream resources exist
-here, which do not, and the three deliberate differences (string ids,
-substring filtering, no PSA/RMM sync).
+here, which do not, and the three deliberate differences — ids are strings,
+filtering is substring rather than exact-match, and there is no PSA/RMM sync.
 
-Attribute name map (native ⇄ upstream), for the fields both share:
-
-| Native (JSON on disk) | Upstream attribute |
+| Native (what is on disk) | Upstream attribute |
 | --- | --- |
 | `organization_id` | `organization-id` |
 | `configuration_type` | `configuration-type-name` |
@@ -266,5 +301,5 @@ Attribute name map (native ⇄ upstream), for the fields both share:
 | `body_markdown` | `rendered-content` |
 | `related_ids` | `related-items` (relationship) |
 
-On disk, always use the **native** names — that is what `store.get_record()`
-and the web forms read.
+On disk, always use the **native** names — that is what `store.get_record()` and
+the web forms read.

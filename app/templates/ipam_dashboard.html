@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}IPAM · {{ app_name }}{% endblock %}
+
+{% block head %}
+<style>
+  .ipam-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 1100px) { .ipam-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @media (max-width: 640px) { .ipam-grid { grid-template-columns: minmax(0,1fr); } }
+
+  /* utilisation ring, the one visual Pulse's IPAM gets right */
+  .ring { --pct: 0; width: 92px; height: 92px; border-radius: 50%; flex: 0 0 92px;
+    display: grid; place-items: center; position: relative;
+    background: conic-gradient(var(--blue-600) calc(var(--pct) * 1%),
+                               var(--surface-3) 0); }
+  .ring::after { content: ""; position: absolute; inset: 9px; border-radius: 50%;
+    background: var(--surface); }
+  .ring span { position: relative; z-index: 1; font-size: 17px; font-weight: 600;
+    letter-spacing: -.4px; }
+  .util-bar { height: 6px; border-radius: 3px; background: var(--surface-3);
+    overflow: hidden; }
+  .util-bar > i { display: block; height: 100%; background: var(--blue-600); }
+  .util-bar.warn > i { background: var(--warn); }
+  .util-bar.danger > i { background: var(--danger); }
+
+  .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block;
+    vertical-align: -1px; margin-right: 4px; }
+  .st-free { background: var(--surface-3); border: 1px solid var(--border-strong); }
+  .st-device { background: var(--blue-600); }
+  .st-vm { background: #7c3aed; }
+  .st-container { background: #0891b2; }
+  .st-reserved { background: var(--orange-500); }
+  .st-gateway { background: #15803d; }
+  .st-dns { background: #0f766e; }
+  .st-dhcp { background: #a21caf; }
+  .st-static { background: #b45309; }
+  .st-offline { background: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px;
+    color: var(--text-3); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <div class="page-title">{{ icon('network') }} IP Address Management</div>
+    <div class="page-sub">
+      {{ totals.subnets }} subnet{{ '' if totals.subnets == 1 else 's' }} ·
+      {{ totals.addresses }} addresses · {{ totals.percent }}% used
+      {% if totals.offline %} · {{ totals.offline }} offline{% endif %}
+    </div>
+  </div>
+  <div class="page-actions">
+    {% if orgs %}
+    <a class="btn btn-primary" href="{{ url_for('ipam.subnet_new', org_id=(orgs[0].id)) }}">
+      {{ icon('plus') }} Add subnet
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="ipam-grid mb-8">
+  <div class="stat">
+    <div class="stat-label">Subnets</div>
+    <div class="stat-value">{{ totals.subnets }}</div>
+    <div class="stat-meta">monitored networks</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Addresses used</div>
+    <div class="stat-value">{{ totals.used }}</div>
+    <div class="stat-meta">of {{ totals.addresses }} total</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Free</div>
+    <div class="stat-value">{{ totals.free }}</div>
+    <div class="stat-meta">available to allocate</div>
+  </div>
+  <div class="stat {% if totals.offline %}tone-warn{% endif %}">
+    <div class="stat-label">Devices found</div>
+    <div class="stat-value">{{ totals.devices }}</div>
+    <div class="stat-meta">
+      {% if totals.offline %}{{ totals.offline }} offline{% else %}responding to scans{% endif %}
+    </div>
+  </div>
+</div>
+
+{% if not subnets %}
+<div class="card">
+  <div class="empty">
+    {{ icon('network') }}
+    <h3>No subnets yet</h3>
+    <p>Add a subnet and IPAM creates a row for every usable address, ready to scan
+       and annotate. Devices can be promoted straight into Configurations.</p>
+    {% if orgs %}
+    <a class="btn btn-primary" href="{{ url_for('ipam.subnet_new', org_id=orgs[0].id) }}">
+      {{ icon('plus') }} Add your first subnet
+    </a>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+
+<div class="grid-2" style="grid-template-columns: minmax(0,1fr) minmax(0,380px)">
+  <div class="card">
+    <div class="card-head">{{ icon('network') }}<h3>Monitored networks</h3>
+      <span class="spacer"></span>
+      <span class="muted small">{{ subnets|length }}</span></div>
+    <div class="card-body flush">
+      <table class="data">
+        <thead>
+          <tr>
+            <th>Network</th><th>Name</th><th>VLAN</th>
+            <th class="num">Used</th><th style="width:110px">Utilisation</th>
+            <th>Last scan</th><th class="actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in subnets %}
+          {% set pct = s.stats.percent %}
+          <tr>
+            <td class="primary mono">
+              <a href="{{ url_for('ipam.subnet_detail', org_id=s.org_id, subnet_id=s.id) }}">{{ s.network }}</a>
+            </td>
+            <td>
+              {{ s.get('name') or '—' }}
+              {% if s.org_name and not single_org %}
+              <div class="muted small">{{ s.org_name }}</div>
+              {% endif %}
+            </td>
+            <td class="mono muted">{{ s.get('vlan') or '—' }}</td>
+            <td class="num">{{ s.stats.used }} / {{ s.stats.total }}</td>
+            <td>
+              <div class="util-bar {% if pct >= 90 %}danger{% elif pct >= 75 %}warn{% endif %}">
+                <i style="width: {{ pct }}%"></i>
+              </div>
+              <span class="muted small">{{ pct }}%</span>
+            </td>
+            <td class="muted small nowrap">
+              {{ s.get('last_scan_at')|ago if s.get('last_scan_at') else 'never' }}
+            </td>
+            <td class="actions">
+              <a class="icon-btn" href="{{ url_for('ipam.subnet_detail', org_id=s.org_id, subnet_id=s.id) }}"
+                 title="Open">{{ icon('chevron-right') }}</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-head">{{ icon('network') }}<h3>Utilisation</h3></div>
+      <div class="card-body flex" style="gap:16px">
+        <div class="ring" style="--pct: {{ totals.percent }}"><span>{{ totals.percent }}%</span></div>
+        <div style="min-width:0">
+          <div class="small"><strong>{{ totals.used }}</strong> used</div>
+          <div class="small muted">{{ totals.free }} free</div>
+          <div class="small muted">{{ totals.addresses }} total addresses</div>
+          <div class="legend mt-8">
+            <span><i class="swatch st-device"></i>Device</span>
+            <span><i class="swatch st-free"></i>Free</span>
+            <span><i class="swatch st-gateway"></i>Gateway</span>
+            <span><i class="swatch st-offline"></i>Offline</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if per_org|length > 1 %}
+    <div class="card">
+      <div class="card-head">{{ icon('building') }}<h3>By organization</h3></div>
+      <div class="card-body">
+        {% for entry in per_org %}
+        <div class="related-item">
+          {{ icon('building') }}
+          <div style="min-width:0">
+            <a href="{{ url_for('ipam.dashboard', org=entry.org.id) }}">{{ entry.org.name }}</a>
+            <div class="sub">{{ entry.summary.totals.subnets }} subnets ·
+              {{ entry.summary.totals.used }}/{{ entry.summary.totals.addresses }} used</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-head">{{ icon('plus') }}<h3>Quick add</h3></div>
+      <form method="post" action="{{ url_for('ipam.subnet_quick', org_id=orgs[0].id) }}" id="quick-subnet">
+        <div class="card-body">
+          <div class="field">
+            <label class="lbl" for="q-network">Network (CIDR)</label>
+            <input type="text" id="q-network" name="network" placeholder="10.0.20.0/24"
+                   spellcheck="false" required>
+            <span class="hint">Up to {{ max_hosts }} addresses (a /20 or smaller).</span>
+          </div>
+          <div class="field mt-8">
+            <label class="lbl" for="q-name">Name</label>
+            <input type="text" id="q-name" name="name" placeholder="Office LAN">
+          </div>
+          {% if per_org|length > 1 %}
+          <div class="field mt-8">
+            <label class="lbl" for="q-org">Organization</label>
+            <select id="q-org" onchange="document.getElementById('quick-subnet').action = this.value">
+              {% for entry in per_org %}
+              <option value="{{ url_for('ipam.subnet_quick', org_id=entry.org.id) }}">{{ entry.org.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
+        </div>
+        <div class="card-foot">
+          <span class="spacer"></span>
+          <button class="btn btn-primary" type="submit">{{ icon('plus') }} Add subnet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="callout info mt-14">
+  {{ icon('alert') }}
+  <div>
+    IPAM scans with TCP port probes first and ICMP second, because most devices and
+    firewalls drop ping. Scanning sends traffic to every address in the subnet —
+    only scan networks you are responsible for.
+  </div>
+</div>
+{% endblock %}

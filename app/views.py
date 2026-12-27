@@ -140,7 +140,18 @@ def inject_globals():
 
     orgs = visible_orgs(orgs)
 
+    # a lightweight count for the IPAM nav badge
+    ipam_subnets = 0
+    try:
+        from .ipam import Ipam as _Ipam
+
+        for _org in orgs:
+            ipam_subnets += len(_Ipam(st).list_subnets(_org["id"]))
+    except Exception:
+        ipam_subnets = 0
+
     return {
+        "ipam_subnets": ipam_subnets,
         "current_org": current_org,
         "sidebar_groups": sidebar_groups,
         "sidebar_expiring": sidebar_expiring,
@@ -1682,3 +1693,95 @@ def rail_upload(org_id: str, collection: str, rec_id: str):
     return redirect(
         url_for("views.record_detail", org_id=org_id, collection=collection, rec_id=rec_id)
     )
+
+
+# ---------------------------------------------------------------------------
+# revision preview
+# ---------------------------------------------------------------------------
+def _revision_payload(org_id: str, collection: str, rec_id: str, stamp: str) -> dict:
+    """Everything the preview modal needs for one revision."""
+    st = store()
+    current = st.get_record(org_id, collection, rec_id)
+    rev = st.read_revision(org_id, collection, rec_id, stamp)
+
+    # The revision file is the record as it was *before* that edit, plus the
+    # document body captured at the same time.
+    old = {k: v for k, v in rev.items() if not k.startswith("_")}
+    new = {k: v for k, v in current.items() if not k.startswith("_")}
+
+    if collection == "documents":
+        old_body = rev.get("_body") or ""
+        new_body = st.read_doc_body(org_id, rec_id)
+    else:
+        old_body = str(old.get("notes") or "")
+        new_body = str(new.get("notes") or "")
+
+    changed = []
+    ignore = {"updated_at", "updated_by", "revision"}
+    for key in sorted(set(old) | set(new)):
+        if key in ignore:
+            continue
+        if old.get(key) != new.get(key):
+            changed.append({
+                "field": key,
+                "old": _display_value(old.get(key)),
+                "new": _display_value(new.get(key)),
+            })
+
+    body_changed = old_body.strip() != new_body.strip()
+
+    return {
+        "stamp": stamp,
+        "when": rev.get("updated_at") or "",
+        "by": rev.get("updated_by") or "",
+        "revision": rev.get("revision"),
+        "title": rev.get("name") or rev.get("title") or rec_id,
+        "changed": changed,
+        "body_changed": body_changed,
+        "old_body": old_body,
+        "new_body": new_body,
+        "old_body_html": render_markdown(old_body),
+        "new_body_html": render_markdown(new_body),
+        "has_body": bool(old_body or new_body),
+        "collection": collection,
+        "record_id": rec_id,
+        "restorable": collection == "documents",
+    }
+
+
+def _display_value(value) -> str:
+    if value in (None, "", [], {}):
+        return ""
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)
+    return str(value)
+
+
+@bp.get("/o/<org_id>/<collection>/<rec_id>/revision/<stamp>")
+def revision_preview(org_id: str, collection: str, rec_id: str, stamp: str):
+    """JSON payload for the revision preview modal."""
+    if collection not in ORG_COLLECTIONS:
+        abort(404)
+    get_org_or_404(org_id)
+    try:
+        payload = _revision_payload(org_id, collection, rec_id, stamp)
+    except NotFound:
+        return jsonify({"error": "Revision not found"}), 404
+    return jsonify(payload)
+
+
+@bp.get("/o/<org_id>/documents/<doc_id>/revision/<stamp>/view")
+def revision_preview_page(org_id: str, doc_id: str, stamp: str):
+    """Standalone page for a revision, so the modal has a no-JS fallback."""
+    get_org_or_404(org_id)
+    rec = get_record_or_404(org_id, "documents", doc_id)
+    try:
+        payload = _revision_payload(org_id, "documents", doc_id, stamp)
+    except NotFound:
+        abort(404)
+    return render_template("revision_view.html", page="documents", org=None,
+                           rec=rec, rev=payload, collection="documents",
+                           back_url=url_for("views.record_detail", org_id=org_id,
+                                            collection="documents", rec_id=doc_id))
