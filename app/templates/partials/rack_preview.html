@@ -1,0 +1,115 @@
+{% from "partials/icons.html" import icon %}
+{# A read-only elevation for a rack's own record page.
+
+   Expects: `rack`, `rack_elevation` (from Racks.elevation), `rack_summary`
+   (from Racks.rack_summary) and `org`.
+
+   The point of this partial is recognition, not editing: a technician
+   opening the *record* wants to see the shape of the rack and know how full
+   it is. Anything more than that belongs in the editor, one click away. #}
+{% set elevation = rack_elevation %}
+{% set summary = rack_summary %}
+
+<div class="rack-page">
+  <div class="card">
+    <div class="card-head">
+      {{ icon('server') }}<h3>Elevation</h3>
+      <span class="spacer"></span>
+      <span class="badge">{{ summary.devices }} device{{ '' if summary.devices == 1 else 's' }}</span>
+      <span class="badge">{{ summary.links }} cable{{ '' if summary.links == 1 else 's' }}</span>
+      <a class="btn btn-sm btn-primary" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id) }}">
+        {{ icon('grid') }} Open rack view
+      </a>
+    </div>
+    <div class="card-body">
+      {% if elevation %}
+
+      {# one thin strip per device: enough to recognise the rack at a glance #}
+      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+        <a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id) }}"
+           class="thumb" style="flex:0 0 96px"
+           aria-label="Open the full rack editor for {{ rack.name }}">
+          {% set has_back = elevation.devices | selectattr('face', 'equalto', 'Back') | list %}
+          {% set lane = 32 if has_back else 66 %}
+          <svg viewBox="0 0 74 {{ 6 + elevation.height * 4 }}" role="img"
+               aria-label="Elevation of {{ rack.name }}: {{ summary.devices }} devices">
+            <rect x="0" y="0" width="74" height="{{ 6 + elevation.height * 4 }}" fill="var(--surface-3)"/>
+            {% for d in elevation.devices %}
+            <rect x="{{ 4 if (d.face or 'Front') == 'Front' else 40 }}"
+                  y="{{ 3 + (elevation.height - (d.unit + d.height - 1)) * 4 }}"
+                  width="{{ lane }}" height="{{ d.height * 4 - 1 }}"
+                  rx="0.8" fill="{{ d.colour }}"
+                  opacity="{{ 1 if (d.face or 'Front') == 'Front' else 0.45 }}"/>
+            {% for child in d.children[:4] %}
+            <rect x="{{ 6 + loop.index0 * 7 }}" y="{{ 3 + (elevation.height - (d.unit + d.height - 1)) * 4 + 0.5 }}"
+                  width="5" height="{{ d.height * 4 - 2 }}" rx="0.6"
+                  fill="var(--surface)" opacity="0.65"/>
+            {% endfor %}
+            {% endfor %}
+          </svg>
+        </a>
+
+        <div style="flex:1 1 260px;min-width:0">
+          <div class="util-strip">
+            <div class="util-bar {{ 'warn' if summary.percent > 75 }}">
+              <i style="width: {{ summary.percent }}%"></i>
+            </div>
+            <span class="util-label">{{ summary.used_units }}/{{ summary.height }}U used</span>
+          </div>
+
+          <div class="meta-grid" style="grid-template-columns:1fr;margin-top:6px">
+            <div class="meta-item">
+              <span class="meta-key">Free units</span>
+              <span class="meta-val">{{ summary.free_units }}U of {{ summary.height }}U</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-key">Cables</span>
+              <span class="meta-val">{{ summary.links }}</span>
+            </div>
+            {% if elevation.vlans %}
+            <div class="meta-item">
+              <span class="meta-key">VLANs</span>
+              <span class="meta-val flex wrap" style="gap:4px">
+                {% for vlan in elevation.vlans[:8] %}
+                <span class="vlan-chip" style="--chip-colour: {{ vlan.colour }};cursor:default;font-size:11px">
+                  <span class="vlan-dot"></span>{{ vlan.name|trim(16) }}
+                  <span class="vlan-count">{{ vlan.count }}</span>
+                </span>
+                {% endfor %}
+              </span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      {% if elevation.devices %}
+      <table class="data" style="margin-top:12px">
+        <thead><tr><th>U</th><th>Device</th><th>Type</th><th>Face</th></tr></thead>
+        <tbody>
+          {% for d in elevation.devices %}
+          <tr>
+            <td class="mono nowrap">U{{ d.unit }}{% if d.height|int > 1 %}–{{ d.unit|int + d.height|int - 1 }}{% endif %}</td>
+            <td class="primary">
+              <a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id, device=d.id) }}">{{ d.label }}</a>
+              {% if d.children %}<span class="badge info">{{ d.children|length }} child</span>{% endif %}
+            </td>
+            <td>{{ d.device_type }}</td>
+            <td>{{ d.face or 'Front' }}{% if d.full_depth %} · full depth{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted small mb-0" style="margin-top:12px">
+        This rack is empty. <a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id) }}">Open the editor</a>
+        to drag devices onto it.
+      </p>
+      {% endif %}
+
+      {% else %}
+      <p class="muted small mb-0">The elevation could not be read. The rack record itself is fine.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>

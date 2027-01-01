@@ -58,6 +58,21 @@
                    placeholder="What lives on this network?">
           </div>
         </div>
+
+        {# Creating a subnet silently creating a second record is exactly the
+           surprise this whole feature exists to remove, so say it up front. #}
+        <div class="callout info mt-14">
+          {{ icon('network') }}
+          <div>
+            Saving also creates a matching <strong>Network</strong> record with this
+            name, VLAN, gateway and description, and keeps the two in step from then
+            on. Tick the box below only if you keep the address plan somewhere else.
+          </div>
+        </div>
+        <label class="checkbox-row mt-8">
+          <input type="checkbox" name="link_network" value="0">
+          <span class="small">Don't create a network record — address plan only</span>
+        </label>
       </div>
       <div class="card-foot">
         <label class="checkbox-row" style="margin:0">

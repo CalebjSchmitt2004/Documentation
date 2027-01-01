@@ -82,10 +82,35 @@ def dashboard():
                          "org_id": entry["org"]["id"]})
     flat.sort(key=lambda s: (s.get("last_scan_at") or ""), reverse=True)
 
+    # Which subnet belongs to a documented network, and which are documentation
+    # gaps. Built per organization in one pass each rather than a scan per row.
+    from .netsync import documentation_gaps, subnet_network_map
+
+    linked: dict[str, dict] = {}
+    gap_rows: list[dict] = []
+    missing: list[dict] = []
+    for org in orgs:
+        org_links = subnet_network_map(st, org["id"])
+        for subnet_id, net in org_links.items():
+            linked[subnet_id] = {**net, "org_id": org["id"]}
+        org_gaps = documentation_gaps(st, org["id"])
+        gap_rows.extend({**s, "org_id": org["id"], "org_name": org.get("name")}
+                        for s in org_gaps["subnets_without_network"])
+        missing.extend({**n, "org_id": org["id"], "org_name": org.get("name")}
+                       for n in org_gaps["networks_without_subnet"])
+    gaps = {
+        "subnets_without_network": gap_rows,
+        "networks_without_subnet": missing,
+        "orphan_count": len(gap_rows),
+        "missing_count": len(missing),
+        "total": len(gap_rows) + len(missing),
+    }
+
     return render_template(
         "ipam_dashboard.html", page="ipam",
         per_org=per_org, totals=totals, subnets=flat,
         orgs=orgs, statuses=IP_STATUSES, max_hosts=MAX_HOSTS,
+        linked=linked, gaps=gaps,
     )
 
 
@@ -97,6 +122,10 @@ def subnet_new(org_id: str):
     org = _org_or_404(org_id)
     if request.method == "POST":
         try:
+            # The checkbox is opt-*out* ("don't create a network record"), so an
+            # absent field means link: a form that has never heard of the option
+            # must keep the documented default behaviour.
+            link = request.form.get("link_network", "1") != "0"
             subnet = ipam().create_subnet(
                 org_id,
                 request.form.get("network", ""),
@@ -106,6 +135,7 @@ def subnet_new(org_id: str):
                 dns=request.form.get("dns", ""),
                 description=request.form.get("description", ""),
                 actor=actor(),
+                link_network=link,
             )
         except SubnetError as exc:
             flash(str(exc), "error")
@@ -113,8 +143,14 @@ def subnet_new(org_id: str):
                                    org=org, values=request.form,
                                    statuses=IP_STATUSES), 400
         store().build_index()
-        flash(f"Subnet {subnet['network']} added with "
-              f"{subnet['usable_hosts']} addresses.", "success")
+        if link:
+            flash(f"Subnet {subnet['network']} added with "
+                  f"{subnet['usable_hosts']} addresses, and a Network record was "
+                  "created to document it.", "success")
+        else:
+            flash(f"Subnet {subnet['network']} added with "
+                  f"{subnet['usable_hosts']} addresses. No Network record was "
+                  "created.", "success")
         if request.form.get("scan_now") == "1":
             # Run the scan here rather than redirecting: /scan is POST-only, so
             # a redirect would be a GET and return 405 (the subnet was still
@@ -145,9 +181,21 @@ def subnet_detail(org_id: str, subnet_id: str):
                  or q in str(h.get("address", "")).lower()
                  or q in str(h.get("description", "")).lower()]
 
+    from .netsync import subnet_network_map
+
+    from .racks import vlan_colour
+
+    network_links = subnet_network_map(store(), org_id)
+    network = network_links.get(subnet_id)
     return render_template(
         "ipam_subnet.html", page="ipam", org=org, subnet=subnet,
         hosts=hosts, stats=stats, statuses=IP_STATUSES, show=show, q=q,
+        network=network,
+        # Same palette as the rack cables: a VLAN is one colour everywhere.
+        network_vlan_colour=vlan_colour(
+            (network or {}).get("vlan_id") or subnet.get("vlan"),
+            (network or {}).get("name") or subnet.get("name", ""),
+        ),
     )
 
 
@@ -162,7 +210,21 @@ def subnet_edit(org_id: str, subnet_id: str):
         "dns": request.form.get("dns", ""),
         "description": request.form.get("description", ""),
     }, actor())
-    flash("Subnet updated.", "success")
+    # ``update_subnet`` mirrors the shared fields onto the network record as a
+    # side effect, so the flash has to say so — a save that silently edits a
+    # second record elsewhere is exactly the surprise this feature exists to
+    # avoid. Name both sides when there is a network, one when there is not.
+    from .netsync import network_for_subnet
+
+    network = network_for_subnet(store(), org_id, subnet_id)
+    if network:
+        flash(
+            f"Subnet updated, and “{network.get('name') or network['id']}” was "
+            "updated to match.",
+            "success",
+        )
+    else:
+        flash("Subnet updated.", "success")
     return redirect(url_for("ipam.subnet_detail", org_id=org_id,
                             subnet_id=subnet_id))
 
@@ -374,8 +436,12 @@ def api_subnet(org_id: str, subnet_id: str):
 
 
 @bp.post("/o/<org_id>/ipam/quick")
-def subnet_quick():
-    """One-field subnet creation used by the dashboard form."""
+def subnet_quick(org_id: str):
+    """One-field subnet creation used by the dashboard form.
+
+    ``org_id`` used to be missing from the signature, so Flask passed it and this
+    raised ``TypeError``: the Quick add form on /ipam was a guaranteed 500.
+    """
     org = _org_or_404(org_id)
     try:
         subnet = ipam().create_subnet(org_id, request.form.get("network", ""),

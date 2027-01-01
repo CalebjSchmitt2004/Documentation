@@ -1,0 +1,211 @@
+{% from "partials/icons.html" import icon %}
+{# The Network ↔ IPAM panel, shown instead of the generic Related Items rail
+   block when the record *is* a network.
+
+   A network is two records wearing one name: the documentation record (type,
+   VLAN, gateway, DHCP notes) and the IPAM subnet (every address). This panel is
+   the only place that states the join, so it is deliberately explicit about
+   which of three situations you are in — tracked, promised-but-missing, or off —
+   rather than showing an empty table and letting the reader guess. #}
+{% set panel = network_panel %}
+{% set subnet = panel.subnet %}
+{% set summary = panel.summary %}
+
+<div class="card" id="ipam">
+  <div class="card-head">
+    {{ icon('network') }}<h3>Network &amp; IPAM</h3>
+    <span class="spacer"></span>
+    {% if panel.state == 'on' %}
+      <span class="chip-doc">{{ icon('check-square') }} Tracked in IPAM</span>
+    {% elif panel.state == 'missing' %}
+      <span class="chip-gap">{{ icon('alert') }} No subnet yet</span>
+    {% else %}
+      <span class="badge muted">IPAM off</span>
+    {% endif %}
+  </div>
+
+  <div class="card-body">
+    <div class="net-panel-head">
+      {% if rec.get('vlan_id') %}
+      <span class="vlan-chip">
+        <i class="vlan-dot" style="background:{{ panel.vlan_colour }}" aria-hidden="true"></i>
+        VLAN {{ rec.vlan_id }}
+      </span>
+      {% endif %}
+      <span class="mono small">{{ rec.get('subnet') or 'no CIDR' }}</span>
+      {% if rec.get('network_type') %}<span class="badge outline">{{ rec.network_type }}</span>{% endif %}
+    </div>
+
+    {% if panel.state == 'on' %}
+      {# ---- tracked: show the numbers, they are the reason to be here ---- #}
+      <div class="util-strip mt-14">
+        <span class="util-label">{{ summary.used }} / {{ summary.total }}</span>
+        <span class="util-bar {% if summary.percent >= 90 %}danger{% elif summary.percent >= 75 %}warn{% endif %}"
+              role="img"
+              aria-label="{{ summary.used }} of {{ summary.total }} addresses used, {{ summary.percent }} percent">
+          <i style="width: {{ summary.percent }}%"></i>
+        </span>
+        <span class="util-label">{{ summary.percent }}%</span>
+      </div>
+      <p class="muted small mt-8 mb-0">
+        {{ summary.used }} of {{ summary.total }} usable addresses in
+        <span class="mono">{{ subnet.network }}</span> are in use.
+      </p>
+
+      <dl class="net-facts">
+        <div class="net-fact"><dt>Subnet / CIDR</dt>
+          <dd class="mono">{{ subnet.network }}</dd></div>
+        <div class="net-fact"><dt>Gateway</dt>
+          <dd class="mono">{{ subnet.get('gateway') or rec.get('gateway') or '—' }}</dd></div>
+        <div class="net-fact"><dt>VLAN</dt>
+          <dd>{{ subnet.get('vlan') or rec.get('vlan_id') or '—' }}</dd></div>
+        <div class="net-fact"><dt>Last scan</dt>
+          <dd>{% if subnet.get('last_scan_at') %}{{ subnet.last_scan_at|ago }}{% else %}never scanned{% endif %}</dd></div>
+      </dl>
+
+      <div class="net-actions">
+        <a class="btn btn-sm btn-primary"
+           href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id) }}">
+          {{ icon('network') }} Open subnet in IPAM
+        </a>
+        <form method="post"
+              action="{{ url_for('ipam.subnet_scan', org_id=org.id, subnet_id=subnet.id) }}">
+          <button class="btn btn-sm" type="submit"
+                  title="Probe every address in {{ subnet.network }}">
+            {{ icon('search') }} Scan now
+          </button>
+        </form>
+        <form method="post"
+              action="{{ url_for('netops.network_ipam_sync', org_id=org.id, net_id=rec.id) }}">
+          <button class="btn btn-sm" type="submit"
+                  title="Copy shared fields both ways and rebuild the link">
+            {{ icon('history') }} Re-sync
+          </button>
+        </form>
+        <span class="spacer"></span>
+        <form method="post"
+              action="{{ url_for('netops.network_ipam_disable', org_id=org.id, net_id=rec.id) }}"
+              onsubmit="return confirm('Turn IPAM off for this network? The subnet {{ subnet.network }} is kept, only the link is cleared.')">
+          <button class="btn btn-sm btn-danger-ghost" type="submit">Turn IPAM off</button>
+        </form>
+      </div>
+
+    {% elif panel.state == 'missing' %}
+      {# ---- promised but missing: explain, then offer the one fix ---- #}
+      <div class="callout warn mt-14">
+        {{ icon('alert') }}
+        <div>
+          IPAM is on for this network, but there is no subnet behind it yet.
+          {% if panel.has_cidr %}
+            The subnet will be built from <span class="mono">{{ rec.subnet }}</span>.
+          {% else %}
+            A network needs a <strong>Subnet / CIDR</strong> before IPAM can build
+            an address plan — add one such as <span class="mono">10.0.0.0/24</span>
+            and save, or create the subnet by hand.
+          {% endif %}
+        </div>
+      </div>
+      <div class="net-actions">
+        {% if panel.has_cidr %}
+        <form method="post"
+              action="{{ url_for('netops.network_ipam_sync', org_id=org.id, net_id=rec.id) }}">
+          <button class="btn btn-sm btn-primary" type="submit">
+            {{ icon('plus') }} Create the subnet now
+          </button>
+        </form>
+        {% endif %}
+        <a class="btn btn-sm" href="{{ url_for('views.record_edit', org_id=org.id, collection='networks', rec_id=rec.id) }}">
+          {{ icon('edit') }} Add a CIDR
+        </a>
+        <span class="spacer"></span>
+        <form method="post"
+              action="{{ url_for('netops.network_ipam_disable', org_id=org.id, net_id=rec.id) }}"
+              onsubmit="return confirm('Turn IPAM off for this network?')">
+          <button class="btn btn-sm btn-danger-ghost" type="submit">Turn IPAM off</button>
+        </form>
+      </div>
+
+    {% else %}
+      {# ---- off: say what turning it on does, then let them ---- #}
+      <p class="muted small mt-14 mb-0">
+        This network is documented but not tracked in IPAM: there is no address
+        plan, no host table and no scan history behind it.
+        {% if not panel.has_cidr %}
+          Add a <strong>Subnet / CIDR</strong> first, so IPAM knows what range to build.
+        {% endif %}
+      </p>
+      <div class="net-actions">
+        <form method="post"
+              action="{{ url_for('netops.network_ipam_enable', org_id=org.id, net_id=rec.id) }}">
+          <button class="btn btn-sm btn-primary" type="submit" {% if not panel.has_cidr %}disabled{% endif %}>
+            {{ icon('network') }} Turn on IPAM
+          </button>
+        </form>
+        {% if not panel.has_cidr %}
+        <a class="btn btn-sm" href="{{ url_for('views.record_edit', org_id=org.id, collection='networks', rec_id=rec.id) }}">
+          {{ icon('edit') }} Add a CIDR
+        </a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+{# ------------------------- devices on this network ------------------------
+   A list, not a table. The rail this sits in is ~330px wide, and a five-column
+   table there clipped the MAC column and wrapped the heading to three lines.
+   Name + address on one line, type and MAC dimmed underneath, keeps every field
+   readable without a horizontal scroll. #}
+<div class="card">
+  <div class="card-head">
+    {{ icon('server') }}<h3>Devices here</h3>
+    <span class="spacer"></span>
+    {% if summary.stats %}
+    <span class="badge" title="{{ summary.used }} of {{ summary.total }} usable addresses in use">
+      {{ summary.used }}/{{ summary.total }} used
+    </span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    {% if panel.devices %}
+    <div class="muted small mb-8">
+      {{ panel.devices|length }} configuration{{ '' if panel.devices|length == 1 else 's' }}
+      documented on this network.
+    </div>
+    {% for d in panel.devices %}
+    <div class="related-item">
+      {{ icon('server') }}
+      <div style="min-width:0">
+        <a href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=d.id) }}">
+          {{ (d.get('name') or d.id)|trim(30) }}
+        </a>
+        <div class="sub">
+          {{ d.get('configuration_type') or 'Configuration' }}
+          {% if d.get('primary_ip') %}
+            ·
+            {% if subnet %}
+            <a class="mono" href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id) }}#addr-{{ d.primary_ip }}">{{ d.primary_ip }}</a>
+            {% else %}
+            <span class="mono">{{ d.primary_ip }}</span>
+            {% endif %}
+          {% endif %}
+          {% if d.get('mac_address') %}<span class="mono"> · {{ d.mac_address }}</span>{% endif %}
+          {% if d.get('rack_id') %}
+            {# Racks have no HTML route yet; the API is the honest link. #}
+            · <a href="{{ url_for('api.api_rack', org_id=org.id, rack_id=d.rack_id) }}"
+                 title="Rack placement">{{ d.get('rack_unit') and ('U' ~ d.rack_unit) or 'racked' }}</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="muted small mb-0">
+      No configurations are documented on this network yet. A configuration joins
+      automatically: give it a <strong>Primary IP</strong> inside
+      {% if rec.get('subnet') %}<span class="mono">{{ rec.subnet }}</span>{% else %}this network's CIDR{% endif %}
+      and save it — the address is matched to this network by range.
+    </p>
+    {% endif %}
+  </div>
+</div>

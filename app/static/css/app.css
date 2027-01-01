@@ -13,6 +13,16 @@
   --blue-100: #e7f1fb;
   --orange-500: #f08c1e;
   --orange-100: #fdf1e0;
+  /* Fills (buttons, switches, dots) use --blue-600 / --orange-500. Anything that
+     paints the accent as *text* uses --accent-text instead, because a palette may
+     legitimately use a bright fill that would be unreadable as a link on a white
+     card. The generated palette.css overrides all three. */
+  --accent-text: #1a73c9;
+  --accent-alt-text: #c46a0c;
+  --accent-hover: #1765b0;
+  --accent-alt-hover: #dc7d13;
+  --text-inv: #ffffff;
+  --alt-text-inv: #ffffff;
 
   /* surfaces */
   --bg: #f2f4f7;
@@ -28,7 +38,7 @@
   /* text */
   --text: #16232e;
   --text-2: #4a5c6b;
-  --text-3: #74848f;
+  --text-3: #5f7078;      /* 4.68:1 on --bg, 5.15:1 on white (WCAG AA) */
   --text-inv: #ffffff;
   --sidebar-text: #b6c8d8;
   --sidebar-text-active: #ffffff;
@@ -91,6 +101,9 @@
   --border-strong: #2c4459;
   --blue-100: #12324f;
   --orange-100: #3a2a12;
+  /* dark surfaces are forgiving: the fill accent is already legible as text */
+  --accent-text: #2b8ae0;
+  --accent-alt-text: #f08c1e;
   --ok-bg: #10301f; --warn-bg: #33270f; --danger-bg: #361717; --info-bg: #102b43;
   --muted-bg: #1b2b3a;
 }
@@ -141,7 +154,7 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-a { color: var(--blue-600); text-decoration: none; }
+a { color: var(--accent-text, var(--blue-600)); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3, h4, h5 { margin: 0; font-weight: 600; line-height: 1.25; }
 h1 { font-size: 20px; }
@@ -196,6 +209,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 }
 .brand-name { font-size: 15px; font-weight: 600; letter-spacing: -.2px; white-space: nowrap; }
 .brand-name span { color: var(--orange-500); }
+/* the sidebar is dark in both themes, so the wordmark accent is always the
+   fill colour, never the adjusted on-light text shade */
 
 .nav { padding: 8px 0 20px; }
 .nav-section {
@@ -340,7 +355,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .avatar {
   width: 28px; height: 28px; border-radius: 50%;
-  background: var(--orange-500); color: #fff;
+  background: var(--orange-500); color: var(--alt-text-inv);
   display: grid; place-items: center; font-size: 11.5px; font-weight: 600;
 }
 
@@ -353,7 +368,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
   font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; flex-wrap: wrap;
 }
 .breadcrumb a { color: var(--text-3); }
-.breadcrumb a:hover { color: var(--blue-600); }
+.breadcrumb a:hover { color: var(--accent-text, var(--blue-600)); }
 .breadcrumb .sep { color: var(--border-strong); }
 
 .page-head {
@@ -377,10 +392,16 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .btn:hover { background: var(--surface-2); text-decoration: none; }
 .btn:active { transform: translateY(.5px); }
 .btn svg { width: 15px; height: 15px; }
-.btn-primary { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
-.btn-primary:hover { background: #1765b0; border-color: #1765b0; }
-.btn-accent { background: var(--orange-500); border-color: var(--orange-500); color: #fff; }
-.btn-accent:hover { background: #dc7d13; }
+/* The label colour comes from the palette, not from white. A preset may use a
+   bright fill (the dark-mode accents are reused in light mode), where white
+   would be unreadable at ~1.9:1; --text-inv is derived from the accent's
+   luminance so the label always keeps its contrast. Hover shades are derived
+   too, instead of the hand-picked blues that only suited the default palette. */
+.btn-primary { background: var(--blue-600); border-color: var(--blue-600); color: var(--text-inv); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-accent { background: var(--orange-500); border-color: var(--orange-500); color: var(--alt-text-inv); }
+.btn-accent:hover { background: var(--accent-alt-hover, var(--accent-hover));
+  border-color: var(--accent-alt-hover, var(--accent-hover)); }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn-danger:hover { background: #a92424; }
 .btn-danger-ghost { background: transparent; border-color: var(--border-strong);
@@ -486,7 +507,7 @@ table.data thead th {
   white-space: nowrap; position: sticky; top: 0; z-index: 1;
 }
 table.data thead th a { color: inherit; }
-table.data thead th a:hover { color: var(--blue-600); text-decoration: none; }
+table.data thead th a:hover { color: var(--accent-text, var(--blue-600)); text-decoration: none; }
 table.data thead th .sort-ind { font-size: 9px; margin-left: 3px; opacity: .8; }
 table.data tbody td {
   padding: 0 12px; height: var(--row-h);
@@ -537,7 +558,7 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   border: 1px solid var(--border); color: var(--text-2); font-size: 12.5px;
 }
 .pagination .pg:hover { background: var(--surface-3); text-decoration: none; }
-.pagination .pg.active { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.pagination .pg.active { background: var(--blue-600); border-color: var(--blue-600); color: var(--text-inv); }
 
 /* facets */
 .facet-rail { display: flex; flex-direction: column; gap: 2px; }
@@ -546,7 +567,7 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   border-radius: var(--radius); color: var(--text-2); font-size: 12.5px;
 }
 .facet:hover { background: var(--surface-3); text-decoration: none; }
-.facet.active { background: var(--blue-100); color: var(--blue-600); font-weight: 500; }
+.facet.active { background: var(--blue-100); color: var(--accent-text, var(--blue-600)); font-weight: 500; }
 .facet .n { margin-left: auto; font-size: 11.5px; color: var(--text-3); }
 
 /* --------------------------------- badges --------------------------------- */
@@ -630,11 +651,11 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
 }
 .tab:hover { color: var(--text); text-decoration: none; background: var(--surface-2); }
 .tab:focus-visible {
-  outline: 2px solid var(--blue-600);
+  outline: 2px solid var(--accent-text, var(--blue-600));
   outline-offset: -2px;
   border-radius: var(--radius) var(--radius) 0 0;
 }
-.tab.active { color: var(--blue-600); border-bottom-color: var(--blue-600); font-weight: 500; }
+.tab.active { color: var(--accent-text, var(--blue-600)); border-bottom-color: var(--blue-600); font-weight: 500; }
 .tab svg.ico {
   width: 15px; height: 15px; flex: 0 0 15px;
   vertical-align: 0; opacity: .75;
@@ -654,7 +675,7 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   white-space: nowrap; }
 .otp {
   font-family: var(--mono); font-size: 17px; letter-spacing: .18em;
-  color: var(--blue-600); font-weight: 600;
+  color: var(--accent-text, var(--blue-600)); font-weight: 600;
 }
 
 /* markdown body */
@@ -707,7 +728,7 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   background: var(--surface-2); cursor: pointer; transition: .14s;
 }
 .dropzone:hover, .dropzone.drag { border-color: var(--blue-500); background: var(--blue-100);
-  color: var(--blue-600); }
+  color: var(--accent-text, var(--blue-600)); }
 .dropzone svg { width: 26px; height: 26px; margin-bottom: 8px; opacity: .7; }
 .dropzone strong { color: var(--text); }
 .file-icon {
@@ -720,8 +741,8 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
 .file-icon.zip, .file-icon.7z, .file-icon.rar { background: #8a6d1e; }
 .file-icon.png, .file-icon.jpg, .file-icon.jpeg, .file-icon.svg { background: #7b4bb0; }
 .file-icon.exe, .file-icon.msi { background: #444; }
-.file-icon.md, .file-icon.txt { background: var(--blue-600); }
-.file-icon.json { background: var(--orange-500); }
+.file-icon.md, .file-icon.txt { background: var(--blue-600); color: var(--text-inv); }
+.file-icon.json { background: var(--orange-500); color: var(--alt-text-inv); }
 
 /* toasts */
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex;
@@ -742,7 +763,14 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
 
 /* --------------------------------- modal ---------------------------------- */
 .modal-backdrop {
-  position: fixed; inset: 0; background: rgba(11,31,51,.45);
+  position: fixed; inset: 0;
+  /* Frosted, not merely dimmed: blurring what is behind the overlay keeps the
+     dialog the only thing in focus without hiding the page's shape, so you do
+     not lose your place. backdrop-filter blurs the backdrop's *own* backdrop;
+     a plain filter would blur the dialog inside it too. */
+  background: rgba(11,31,51,.38);
+  -webkit-backdrop-filter: blur(6px) saturate(.9);
+  backdrop-filter: blur(6px) saturate(.9);
   display: none; align-items: flex-start; justify-content: center;
   padding: 8vh 16px 16px; z-index: 150;
 }
@@ -763,7 +791,12 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
 
 /* ----------------------------- command palette ---------------------------- */
 .palette-backdrop {
-  position: fixed; inset: 0; background: rgba(11,31,51,.42);
+  position: fixed; inset: 0;
+  /* same frosted treatment as the modal, slightly stronger: search is a
+     full-attention moment and the page behind it is context, not content */
+  background: rgba(11,31,51,.34);
+  -webkit-backdrop-filter: blur(7px) saturate(.9);
+  backdrop-filter: blur(7px) saturate(.9);
   display: none; justify-content: center; padding: 10vh 16px 16px; z-index: 180;
 }
 .palette-backdrop.open { display: flex; }
@@ -804,6 +837,10 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 14px;
   background: linear-gradient(135deg, var(--navy-700), var(--navy-600));
 }
+/* When the badge is tinted with the (possibly bright) accent instead of the navy
+   ramp, its glyph needs the label colour that suits that fill. */
+.org-badge.on-accent { color: var(--text-inv); }
+.org-badge.on-accent-alt { color: var(--alt-text-inv); }
 .org-card h3 { font-size: 14px; margin-bottom: 2px; }
 .org-card .meta { color: var(--text-3); font-size: 12px; }
 .org-card .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -972,7 +1009,7 @@ table.data tbody tr:hover td.actions .icon-btn { opacity: 1; }
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .18);
 }
 .palette-card input:focus-visible + .palette-swatches {
-  outline: 2px solid var(--blue-600);
+  outline: 2px solid var(--accent-text, var(--blue-600));
   outline-offset: 2px;
 }
 .palette-swatches {
@@ -1041,7 +1078,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 2px; }
   cursor: pointer;
   font-family: inherit;
   background: var(--orange-500);
-  color: #fff;
+  color: var(--alt-text-inv);
   font-size: 11.5px;
   font-weight: 600;
   width: 28px;
@@ -1053,7 +1090,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 2px; }
 }
 .avatar-btn:hover { box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .22); }
 .avatar-btn:focus-visible {
-  outline: 2px solid var(--blue-600);
+  outline: 2px solid var(--accent-text, var(--blue-600));
   outline-offset: 2px;
 }
 .avatar-btn[aria-expanded="true"] {
@@ -1159,4 +1196,23 @@ details summary:hover { color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) {
   .nav-tip { transition: none; }
+}
+
+/* ------------------------- overlay fallbacks ------------------------------ */
+/* Without backdrop-filter the blur simply does not happen, so restore a firmer
+   tint to keep the dialog legible against a busy page. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .modal-backdrop { background: rgba(11,31,51,.55); }
+  .palette-backdrop { background: rgba(11,31,51,.52); }
+}
+
+/* Some users reduce transparency at the OS level for motion/contrast reasons.
+   Drop the blur and go opaque-ish; the dialog still reads fine. */
+@media (prefers-reduced-transparency: reduce) {
+  .modal-backdrop,
+  .palette-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(11,31,51,.62);
+  }
 }

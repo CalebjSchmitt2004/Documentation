@@ -64,10 +64,9 @@
   </a>
   {% endfor %}
   {% endfor %}
-  <a class="nav-item {{ 'active' if request.endpoint == 'views.password_vault' }}"
-     href="{{ url_for('views.password_vault') }}">
-    {{ icon('lock') }}<span>Password vault</span>
-  </a>
+  {# Passwords and the old "Password vault" listed the same records, so there is
+     one Passwords page now. The vault view still exists at /passwords/vault for
+     anyone with it bookmarked; nothing links to it as a second section. #}
   {# network documentation: IPAM is per-network, not per-client #}
   <a class="nav-item {{ 'active' if page == 'ipam' }}" href="{{ url_for('ipam.dashboard') }}">
     {{ icon('network') }}<span>IPAM</span>
@@ -96,10 +95,7 @@
       {% if nav_counts and nav_counts.get(coll) %}<span class="count">{{ nav_counts[coll] }}</span>{% endif %}
     </a>
   {% endfor %}
-  <a class="nav-item {{ 'active' if request.endpoint == 'views.password_vault' }}"
-     href="{{ url_for('views.password_vault') }}">
-    {{ icon('lock') }}<span>Password vault</span>
-  </a>
+  {# one Passwords section, not two views of the same records #}
   <a class="nav-item {{ 'active' if page == 'ipam' }}" href="{{ url_for('ipam.dashboard') }}">
     {{ icon('network') }}<span>IPAM</span>
     {% if ipam_subnets %}<span class="count">{{ ipam_subnets }}</span>{% endif %}

@@ -79,6 +79,7 @@ def login():
         password_only=accounts_off,
         admin_name=admin_username(),
         brand_suffix=current_app.config.get("APP_BRAND", ""),
+        version=current_app.config.get("APP_VERSION", ""),
         logo_href="",
     ), (401 if error else 200)
 

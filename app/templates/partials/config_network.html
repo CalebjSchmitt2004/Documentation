@@ -1,0 +1,104 @@
+{% from "partials/icons.html" import icon %}
+{# The Network card on a configuration's detail page.
+
+   ``config_network`` always carries the configuration's ``primary_ip`` and,
+   when one exists, the network that address belongs to. Three shapes:
+
+   * linked network + subnet  → the useful case: link, VLAN, CIDR, jump to the row;
+   * linked network, no subnet → the network exists but its address plan does not;
+   * no network               → a documentation gap, with a prefilled way out. #}
+{% set net = config_network.network %}
+{% set subnet = config_network.subnet %}
+
+{% if not config_network.address and not net %}
+  {# nothing to say: no Primary IP means the link is not applicable yet #}
+{% elif net %}
+<div class="card" id="network">
+  <div class="card-head">
+    {{ icon('network') }}<h3>Network</h3>
+    <span class="spacer"></span>
+    {% if subnet %}
+      <span class="chip-doc">{{ icon('check-square') }} tracked in IPAM</span>
+    {% else %}
+      <span class="chip-gap">{{ icon('alert') }} no subnet yet</span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    <div class="net-panel-head">
+      <a class="net-name"
+         href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=net.id) }}">
+        {{ net.get('name') or net.get('subnet') or net.id }}
+      </a>
+      {% if net.get('vlan_id') %}
+      <span class="vlan-chip">
+        <i class="vlan-dot" style="background:{{ config_network.vlan_colour }}" aria-hidden="true"></i>
+        VLAN {{ net.vlan_id }}
+      </span>
+      {% endif %}
+    </div>
+
+    <dl class="net-facts">
+      <div class="net-fact"><dt>Primary IP</dt>
+        <dd class="mono">{{ config_network.address or '—' }}</dd></div>
+      <div class="net-fact"><dt>Subnet / CIDR</dt>
+        <dd class="mono">{{ (subnet or {}).get('network') or net.get('subnet') or '—' }}</dd></div>
+      <div class="net-fact"><dt>Gateway</dt>
+        <dd class="mono">{{ (subnet or {}).get('gateway') or net.get('gateway') or '—' }}</dd></div>
+    </dl>
+
+    <div class="net-actions">
+      {% if subnet and config_network.address %}
+      <a class="btn btn-sm btn-primary"
+         href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id) }}#addr-{{ config_network.address }}">
+        {{ icon('grid') }} View address
+      </a>
+      {% elif subnet %}
+      <a class="btn btn-sm" href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id) }}">
+        {{ icon('network') }} Open subnet
+      </a>
+      {% else %}
+      <a class="btn btn-sm"
+         href="{{ url_for('views.record_edit', org_id=org.id, collection='networks', rec_id=net.id) }}">
+        {{ icon('edit') }} Add a CIDR to this network
+      </a>
+      {% endif %}
+      <a class="btn btn-sm btn-ghost"
+         href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=net.id) }}">
+        {{ icon('network') }} Open network
+      </a>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="card" id="network">
+  <div class="card-head">
+    {{ icon('network') }}<h3>Network</h3>
+    <span class="spacer"></span>
+    <span class="chip-gap">{{ icon('alert') }} no documented network</span>
+  </div>
+  <div class="card-body">
+    <p class="small mb-0">
+      <span class="mono">{{ config_network.address }}</span> is not inside any
+      documented network in {{ org.name }}, so this configuration is not linked to
+      an address plan. Document the network and the link is made automatically from
+      the Primary IP.
+    </p>
+    <div class="net-actions">
+      <a class="btn btn-sm btn-primary"
+         href="{{ url_for('views.record_create', org_id=org.id, collection='networks', subnet=config_network.suggested_cidr, name=(org.name ~ ' ' ~ (config_network.suggested_cidr or ''))|trim) }}">
+        {{ icon('plus') }} Document this network
+      </a>
+      <a class="btn btn-sm" href="{{ url_for('views.collection_list', org_id=org.id, collection='networks') }}">
+        {{ icon('network') }} All networks
+      </a>
+    </div>
+    {% if config_network.suggested_cidr %}
+    <p class="hint mt-8 mb-0">
+      Prefilled with <span class="mono">{{ config_network.suggested_cidr }}</span> — the
+      /24 around this address. Change it if the real range is different.
+    </p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

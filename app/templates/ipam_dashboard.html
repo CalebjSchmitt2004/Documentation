@@ -59,6 +59,50 @@
   </div>
 </div>
 
+{# ---------------------------- documentation gaps -------------------------
+   Two countable ways the story can be half-told. Neither is an error — both are
+   work to do — so this is a callout with links, not a red banner. Hidden entirely
+   when the vault is clean, because a permanent "0 gaps" is noise. #}
+{% if gaps and gaps.total %}
+<div class="callout warn mb-8" id="doc-gaps">
+  {{ icon('alert') }}
+  <div>
+    <strong>{{ gaps.total }} documentation gap{{ '' if gaps.total == 1 else 's' }}.</strong>
+    {% if gaps.orphan_count %}
+      {{ gaps.orphan_count }} subnet{{ '' if gaps.orphan_count == 1 else 's' }}
+      with no Network record{% if gaps.missing_count %};{% endif %}
+    {% endif %}
+    {% if gaps.missing_count %}
+      {{ gaps.missing_count }} network{{ '' if gaps.missing_count == 1 else 's' }}
+      with IPAM on but no subnet.
+    {% endif %}
+    <ul class="gap-list">
+      {% for s in gaps.subnets_without_network[:6] %}
+      <li>
+        {{ icon('network') }}
+        <a href="{{ url_for('ipam.subnet_detail', org_id=s.org_id, subnet_id=s.id) }}">
+          <span class="mono">{{ s.network }}</span>{{ ' · ' ~ s.name if s.get('name') and s.name != s.network else '' }}
+        </a>
+        <span class="gap-org">no network record{% if not single_org and s.get('org_name') %} · {{ s.org_name }}{% endif %}</span>
+      </li>
+      {% endfor %}
+      {% for n in gaps.networks_without_subnet[:6] %}
+      <li>
+        {{ icon('network') }}
+        <a href="{{ url_for('views.record_detail', org_id=n.org_id, collection='networks', rec_id=n.id) }}">
+          {{ n.get('name') or n.get('subnet') or n.id }}
+        </a>
+        <span class="gap-org">IPAM on, no subnet{% if not single_org and n.get('org_name') %} · {{ n.org_name }}{% endif %}</span>
+      </li>
+      {% endfor %}
+      {% if gaps.total > 12 %}
+      <li class="muted small">+ {{ gaps.total - 12 }} more — see Settings → Networks &amp; IPAM.</li>
+      {% endif %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
 <div class="ipam-grid mb-8">
   <div class="stat">
     <div class="stat-label">Subnets</div>
@@ -109,7 +153,7 @@
       <table class="data">
         <thead>
           <tr>
-            <th>Network</th><th>Name</th><th>VLAN</th>
+            <th>Network</th><th>Name</th><th>VLAN</th><th>Documented</th>
             <th class="num">Used</th><th style="width:110px">Utilisation</th>
             <th>Last scan</th><th class="actions"></th>
           </tr>
@@ -128,6 +172,23 @@
               {% endif %}
             </td>
             <td class="mono muted">{{ s.get('vlan') or '—' }}</td>
+            <td>
+              {% set net = linked.get(s.id) %}
+              {% if net %}
+              <a class="chip-doc"
+                 href="{{ url_for('views.record_detail', org_id=s.org_id, collection='networks', rec_id=net.id) }}"
+                 title="Documented as {{ net.get('name') or net.get('subnet') or net.id }}">
+                {{ icon('network') }} Network
+              </a>
+              {% else %}
+              {# A subnet nobody documented is address data with no explanation
+                 behind it. Surfaced in the table as well as the callout, because
+                 people scan the table. #}
+              <a class="chip-gap" href="#doc-gaps" title="No Network record describes this subnet">
+                {{ icon('alert') }} not documented
+              </a>
+              {% endif %}
+            </td>
             <td class="num">{{ s.stats.used }} / {{ s.stats.total }}</td>
             <td>
               <div class="util-bar {% if pct >= 90 %}danger{% elif pct >= 75 %}warn{% endif %}">

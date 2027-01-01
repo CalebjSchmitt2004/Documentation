@@ -2713,6 +2713,24 @@ def seed(store: Store) -> dict[str, dict[str, int]]:
 
     seed_ipam(store, counts)
 
+    # Racks come after IPAM: a rack references configurations, and the network
+    # sync wants the subnets to exist first so VLAN labels resolve.
+    try:
+        from seed_racks import seed_racks as _seed_racks
+
+        _seed_racks(store, counts)
+    except Exception as exc:              # a demo fixture must never break seeding
+        print(f"  skipped racks: {exc}")
+
+    # Derive every network <-> IPAM <-> configuration cross-reference.
+    from app.netsync import resync_org
+
+    for spec in ORGS:
+        try:
+            resync_org(store, spec["id"], ADMIN)
+        except Exception as exc:
+            print(f"  skipped network sync for {spec['id']}: {exc}")
+
     apply_timestamps(store)
 
     # Per-org counts for the summary.

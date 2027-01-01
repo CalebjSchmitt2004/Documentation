@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
   <link rel="stylesheet" href="{{ url_for('instance_palette_css') }}">
   {% if branding and branding.logo_url %}
   <link rel="icon" href="{{ url_for('instance_logo') }}">
@@ -32,6 +33,14 @@
     <nav class="nav">
 {% include "partials/sidebar_nav.html" %}
     </nav>
+
+    {# Pinned to the bottom of the rail. In the collapsed sidebar only the tag
+       shows, which is exactly what you want when checking what is deployed. #}
+    {% if version %}
+    <div class="sidebar-version">
+      <span class="version-tag" title="Release {{ version }} · bump APP_VERSION in run.py">v{{ version }}</span>
+    </div>
+    {% endif %}
   </aside>
 
   {# -------------------------------- main --------------------------------- #}
@@ -113,7 +122,7 @@
       <a class="palette-item" href="{{ url_for('views.organizations') }}">{{ icon('building') }}Browse organizations</a>
       {% endif %}
       <a class="palette-item" href="{{ url_for('views.quick_create') }}">{{ icon('plus') }}Create a record</a>
-      <a class="palette-item" href="{{ url_for('views.password_vault') }}">{{ icon('lock') }}Open password vault</a>
+      <a class="palette-item" href="{{ url_for('views.passwords_all') }}">{{ icon('lock') }}Open all passwords</a>
     </div>
     <div class="palette-foot">
       <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
@@ -143,6 +152,8 @@
   {% endif %}
 </script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/linkpicker.js') }}"></script>
+<script src="{{ url_for('static', filename='js/checklist.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -69,6 +69,41 @@
     </div>
   </div>
 
+  {% if modules %}
+  <div class="card mb-8">
+    <div class="card-head">{{ icon('layers') }}<h3>Modules for this organization</h3>
+      <span class="spacer"></span>
+      <span class="muted small">Leave on <em>Default</em> to follow the global settings</span>
+    </div>
+    <div class="card-body">
+      <p class="small muted">
+        Pin a section on or off for this organization only. Everything left on
+        <em>Default</em> follows Settings → Modules. Switching a section off never
+        deletes its records.
+      </p>
+      <div class="mt-8">
+        {% for m in modules %}
+        <div class="module-override">
+          <span class="mo-name">
+            {{ icon(m.icon) }}
+            <span>{{ m.label }}</span>
+            <span class="muted small">
+              (global: {{ 'on' if m.global_on else 'off' }})
+            </span>
+          </span>
+          <label class="sr-only" for="module_{{ m.collection }}">{{ m.label }}</label>
+          <select id="module_{{ m.collection }}" name="module_{{ m.collection }}">
+            <option value="inherit" {{ 'selected' if m.pin == 'inherit' }}>Default</option>
+            <option value="on" {{ 'selected' if m.pin == 'on' }}>Always on</option>
+            <option value="off" {{ 'selected' if m.pin == 'off' }}>Always off</option>
+          </select>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <div class="flex mt-14">
     <a class="btn" href="{{ url_for('views.org_detail', org_id=org.id) if org else url_for('views.organizations') }}">Cancel</a>
     <span class="spacer"></span>

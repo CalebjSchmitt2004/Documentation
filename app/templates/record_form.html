@@ -102,17 +102,35 @@
         {% elif f.kind == 'checklist' %}
           <label class="lbl">{{ f.label }}</label>
           {% set steps = value or [] %}
-          <div class="stack" id="checklist-{{ f.name }}">
-            {% for s in steps %}
-            <div class="flex">
-              <input type="checkbox" name="{{ f.name }}__done" value="{{ loop.index0 }}" {{ 'checked' if s.done }}>
-              <input type="text" name="{{ f.name }}__label" value="{{ s.label }}" style="flex:1">
-              <button type="button" class="icon-btn" onclick="this.parentNode.remove()">{{ icon('x') }}</button>
+          {# Steps post as parallel `__label` / `__done` lists, so the editor can
+             add and remove rows in the browser and the whole list saves in one
+             go — no "add one, save, add the next" round trip. #}
+          <div class="checklist" data-checklist data-field="{{ f.name }}">
+            <div class="checklist-rows">
+              {% for s in steps %}
+              <div class="checklist-row">
+                <input type="checkbox" name="{{ f.name }}__done" value="{{ loop.index0 }}"
+                       {{ 'checked' if s.done }} aria-label="Step {{ loop.index }} done">
+                <input type="text" name="{{ f.name }}__label" value="{{ s.label }}"
+                       aria-label="Step {{ loop.index }} text"
+                       placeholder="Step {{ loop.index }}" maxlength="300">
+                <button type="button" class="icon-btn checklist-remove"
+                        title="Remove this step" aria-label="Remove step {{ loop.index }}">{{ icon('x') }}</button>
+              </div>
+              {% endfor %}
             </div>
-            {% endfor %}
-            <div class="flex">
-              <input type="text" name="{{ f.name }}__label" placeholder="New step…" style="flex:1">
+
+            <div class="checklist-add">
+              <input type="text" data-checklist-new placeholder="Add a step and press Enter…"
+                     aria-label="New step" maxlength="300">
+              <button type="button" class="btn btn-sm" data-checklist-add>
+                {{ icon('plus') }} Add step
+              </button>
             </div>
+            <span class="hint">
+              Press <kbd>Enter</kbd> to add another step. Untick to mark incomplete;
+              steps can also be ticked straight from the checklist page once saved.
+            </span>
           </div>
 
         {% elif f.kind in ('textarea',) %}
@@ -147,7 +165,8 @@
           <div class="flex">
             <input type="password" id="f-{{ f.name }}" name="{{ f.name }}" value="{{ value }}"
                    data-hidden="1" autocomplete="new-password" style="flex:1">
-            <button type="button" class="icon-btn" onclick="const i=document.getElementById('f-{{ f.name }}');i.type=i.type==='password'?'text':'password'">{{ icon('eye') }}</button>
+            <button type="button" class="icon-btn" aria-label="Show or hide {{ f.label }}" title="Show or hide"
+                    onclick="const i=document.getElementById('f-{{ f.name }}');i.type=i.type==='password'?'text':'password'">{{ icon('eye') }}</button>
             {% if f.name == 'otp_secret' %}
             <button type="button" class="btn btn-sm" id="otp-generate" title="Generate a new TOTP secret">Generate</button>
             <button type="button" class="btn btn-sm" id="otp-show-qr" title="Show enrolment QR code">QR</button>
@@ -168,6 +187,30 @@
           </div>
           {% endif %}
           {% if f.help %}<span class="hint">{{ f.help }}</span>{% endif %}
+
+        {% elif f.kind == 'switch' %}
+          <div class="switch-row">
+            <label class="switch" for="f-{{ f.name }}">
+              <input type="checkbox" id="f-{{ f.name }}" name="{{ f.name }}" value="1"
+                     role="switch" {{ 'checked' if value }}>
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-label">{{ f.label }}</span>
+            </label>
+            {% if f.help %}<span class="hint">{{ f.help }}</span>{% endif %}
+          </div>
+
+        {% elif f.kind == 'network' %}
+          <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
+          <div class="field-link" data-network-field>
+            <div class="field-link-value" data-network-value>
+              {% if values.get('network_name') %}
+              <a href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=values.get('network_id')) }}">{{ icon('network') }}<span>{{ values.get('network_name') }}</span></a>
+              {% if values.get('vlan_id') %}<span class="tag">VLAN {{ values.get('vlan_id') }}</span>{% endif %}
+              {% else %}
+              <span class="muted small">Set automatically from the Primary IP</span>
+              {% endif %}
+            </div>
+          </div>
 
         {% elif f.kind == 'date' %}
           <label class="lbl" for="f-{{ f.name }}">{{ f.label }}</label>
@@ -212,24 +255,41 @@
     <span class="muted small">Link this record to others in {{ org.name }}</span></div>
   <div class="card-body">
     {% if related_groups %}
-    <div class="form-grid">
-      {% for group in related_groups %}
-      <div class="field {{ 'full' if group.entries|length > 6 }}">
-        <label class="lbl">{{ group.label }}</label>
-        <select name="related_ids" multiple size="{{ [group.entries|length, 6]|min }}" style="min-height:auto;padding:4px">
-          {% for item in group.entries %}
-          <option value="{{ item.value }}" {{ 'selected' if item.value in selected_related }}>
-            {{ item.label }}{% if item.sub %} — {{ item.sub }}{% endif %}
-          </option>
-          {% endfor %}
-        </select>
-      </div>
+    {# Chips you can remove with a plain click, plus a searchable dialog. No
+       modifier keys anywhere: the old multi-select needed Cmd-click to
+       deselect, which is what this replaced. #}
+    <div class="link-tokens" data-link-tokens data-for="form-links">
+      {% for ref in selected_related %}
+        {% set target = resolve_ref(ref) %}
+        {% if target %}
+        <span class="link-chip is-removable" data-value="{{ ref }}">
+          {{ icon(target.icon) }}<span class="link-chip-text">{{ target.title }}</span>
+          <button type="button" class="link-chip-x" aria-label="Remove {{ target.title }}" title="Remove">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </span>
+        {% else %}
+        <span class="link-chip" data-value="{{ ref }}" title="This record no longer exists">
+          {{ icon('alert') }}<span class="link-chip-text muted">missing record</span>
+        </span>
+        {% endif %}
       {% endfor %}
     </div>
-    <p class="hint mt-8 mb-0">Hold Ctrl / ⌘ to select several. Links appear in the Related items panel
-      on both records.</p>
+
+    <div class="flex" style="gap:6px">
+      <button type="button" class="btn btn-sm" data-link-picker="form-links" data-link-mode="replace">
+        {{ icon('plus') }} Add related items
+      </button>
+      <span class="hint-inline" style="align-self:center">
+        Search across configurations, networks, IPAM subnets, racks, passwords and more.
+      </span>
+    </div>
+
+    {# The picker reads its choices from here — data, never inline markup. #}
+    <script type="application/json" data-link-source>{{ related_groups|tojson }}</script>
     {% else %}
-    <p class="muted small mb-0">There is nothing else in this organization to link to yet.</p>
+    <p class="muted small mb-0">There is nothing else in this organization to link to yet — create a
+      configuration, network or password and it will appear here.</p>
     {% endif %}
   </div>
 </div>

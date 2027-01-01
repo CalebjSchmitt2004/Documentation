@@ -18,7 +18,8 @@
   <form method="get" class="flex grow" style="gap:8px">
     <div class="search-input" style="flex:0 1 320px">
       {{ icon('search') }}
-      <input type="search" name="q" value="{{ q }}" placeholder="Search organizations…">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search organizations…"
+             aria-label="Search organizations">
     </div>
     <button class="btn btn-sm" type="submit">Search</button>
     {% if q %}<a class="btn btn-sm btn-ghost" href="{{ url_for('views.organizations') }}">Clear</a>{% endif %}

@@ -28,7 +28,6 @@ from .schemas import (
     COLLECTION_META,
     CONFIGURATION_TYPES,
     EXPIRATION_SOURCES,
-    RELATED_TYPES,
     SIDEBAR_GROUPS,
     fields_for,
     table_columns,
@@ -97,13 +96,34 @@ def inject_globals():
     single_org = settings.is_single_org()
     primary_org = resolve_primary_org(orgs, settings)
 
+    # Which optional collections this organization actually uses. This decides
+    # the sidebar, the org tabs and the create menu, so switching Racks off
+    # makes the app genuinely smaller rather than just hiding a link.
+    from .modules import effective as _module_flags, group_for as _module_group
+
+    module_flags = _module_flags(settings, current_org or primary_org)
+
+    def _visible_groups(groups):
+        """SIDEBAR_GROUPS is (collection, label, icon) tuples; normalise it."""
+        shaped = [
+            {
+                "label": g["label"],
+                "entries": [
+                    {"collection": c, "label": l, "icon": i} for c, l, i in g["items"]
+                ],
+            }
+            for g in groups
+        ]
+        return _module_group(shaped, module_flags)
+
     # In single-org mode the primary organization *is* the vault, so its
     # collections become top-level navigation (no Organizations page, no tree).
     sidebar_org_groups = []
     if single_org and primary_org:
-        for group in SIDEBAR_GROUPS:
+        for group in _visible_groups(SIDEBAR_GROUPS):
             entries = []
-            for coll, label, icon in group["items"]:
+            for item in group["entries"]:
+                coll, label, icon = item["collection"], item["label"], item["icon"]
                 entries.append(
                     {
                         "collection": coll,
@@ -117,9 +137,10 @@ def inject_globals():
     sidebar_groups = []
     sidebar_expiring = 0
     if current_org:
-        for group in SIDEBAR_GROUPS:
+        for group in _visible_groups(SIDEBAR_GROUPS):
             items = []
-            for coll, label, icon in group["items"]:
+            for item in group["entries"]:
+                coll, label, icon = item["collection"], item["label"], item["icon"]
                 items.append(
                     {
                         "collection": coll,
@@ -170,9 +191,24 @@ def inject_globals():
         "record_collections": RECORD_COLLECTIONS,
         "orgs": orgs,
         "nav_counts": nav_counts,
+        "resolve_ref": lambda ref: _resolve_ref_for_template(st, ref, current_org),
+        "module_flags": module_flags,
         "current_user": getattr(g, "username", ""),
         "user": current_user() if getattr(g, "user", None) else None,
     }
+
+
+def _resolve_ref_for_template(st, ref, org) -> dict | None:
+    """Resolve a related-item ref for a chip, or None when it has gone.
+
+    Templates call this to render the chips already linked to a record; a
+    dangling ref renders as a muted "missing" chip instead of crashing.
+    """
+    if not org:
+        return None
+    from .linking import resolve
+
+    return resolve(st, org["id"], ref)
 
 
 def resolve_primary_org(orgs: list[dict], settings) -> dict | None:
@@ -203,6 +239,51 @@ def require_org_access(org_id: str) -> dict:
     if not user.is_admin and user.organizations and org_id not in user.organizations:
         abort(404)
     return org
+
+
+
+def _module_enabled(org: dict | None, collection: str) -> bool:
+    """Is this collection switched on for that organization?
+
+    A disabled module is a 404 rather than a redirect: the section genuinely
+    does not exist for that org, and pretending it does would leave dead links
+    in search results and the command palette.
+    """
+    from .modules import enabled as _enabled
+
+    return _enabled(current_app.extensions["settings"], org, collection)
+
+
+def _org_form_modules(org: dict | None) -> list[dict]:
+    """Every optional module, the global default, and this org's pin."""
+    from .modules import OPTIONAL_MODULES, defaults as _defaults, overrides_for
+
+    settings_store = current_app.extensions["settings"]
+    globals_ = _defaults(settings_store)
+    pins = overrides_for(org)
+    out = []
+    for m in OPTIONAL_MODULES:
+        pin = pins.get(m["collection"])
+        out.append(
+            {
+                **m,
+                "global_on": globals_.get(m["collection"], True),
+                "pin": "inherit" if pin is None else ("on" if pin else "off"),
+            }
+        )
+    return out
+
+
+def _render_org_form(org: dict | None, values: dict, status: int = 200):
+    """Render the organization form, including its module overrides."""
+    rendered = render_template(
+        "org_form.html",
+        page="organizations",
+        org=org,
+        values=values,
+        modules=_org_form_modules(org),
+    )
+    return (rendered, status) if status != 200 else rendered
 
 
 def get_org_or_404(org_id: str) -> dict:
@@ -250,12 +331,15 @@ def dashboard():
         counts[entry["collection"]] = counts.get(entry["collection"], 0) + 1
 
     expirations = collect_expirations(st, orgs, within_days=90)
+    # Six is a feed, twelve is a page. The dashboard is a summary; the full log
+    # lives at /activity, so this column stays scannable and does not push the
+    # cards beside it out of view.
     if single_org and primary_org:
         # single-org: only this organization's activity, or the feed leaks the
         # names of records the sidebar no longer shows
-        recent = st.activity(limit=12, org_id=primary_org["id"])
+        recent = st.activity(limit=6, org_id=primary_org["id"])
     else:
-        recent = st.activity(limit=12)
+        recent = st.activity(limit=6)
     recent_docs = []
     for entry in sorted(entries, key=lambda e: e.get("updated_at") or "", reverse=True):
         if entry["collection"] == "documents":
@@ -411,6 +495,19 @@ def org_detail(org_id: str):
         "websites": st.list_records(org_id, "websites"),
         "checklists": st.list_records(org_id, "checklists"),
     }
+    # The Networks tab reuses the shared record table, which now carries an IPAM
+    # column. Without these maps that column renders blank, so build them here
+    # with the same rule collection_list uses.
+    network_summaries = {}
+    network_vlans = {}
+    if tab == "networks":
+        from .netsync import network_summary
+        from .racks import vlan_colour
+
+        for rec in data["networks"]:
+            network_summaries[rec["id"]] = network_summary(st, org_id, rec)
+            network_vlans[rec["id"]] = vlan_colour(rec.get("vlan_id"), rec.get("name", ""))
+
     return render_template(
         "org_detail.html",
         page="organizations",
@@ -418,6 +515,8 @@ def org_detail(org_id: str):
         tab=tab,
         counts=counts,
         data=data,
+        network_summaries=network_summaries,
+        network_vlans=network_vlans,
         expirations=collect_expirations(st, [org], within_days=180),
         activity=st.activity(limit=25, org_id=org_id),
         fatypes=st.list_fatypes(),
@@ -433,7 +532,8 @@ def org_create():
         if not name:
             flash("Organization name is required.", "error")
             return render_template(
-                "org_form.html", page="organizations", org=None, values=request.form
+                "org_form.html", page="organizations", org=None, values=request.form,
+                modules=_org_form_modules(None)
             ), 400
         org_id = st.unique_org_id(name)
         now = iso()
@@ -459,7 +559,7 @@ def org_create():
         st.build_index()
         flash(f"Organization “{name}” created.", "success")
         return redirect(url_for("views.org_detail", org_id=org_id))
-    return render_template("org_form.html", page="organizations", org=None, values={})
+    return _render_org_form(None, {})
 
 
 @bp.route("/o/<org_id>/edit", methods=["GET", "POST"])
@@ -492,12 +592,30 @@ def org_edit(org_id: str):
             "updated_at": iso(),
             "updated_by": actor(),
         }
+
+        # Per-organization module overrides, if the form carried them. "inherit"
+        # removes the pin so the org follows the global default again.
+        if any(k.startswith("module_") for k in request.form):
+            from .modules import MODULE_COLLECTIONS
+
+            overrides: dict[str, bool] = {}
+            for collection in MODULE_COLLECTIONS:
+                value = (request.form.get(f"module_{collection}") or "inherit").strip()
+                if value == "on":
+                    overrides[collection] = True
+                elif value == "off":
+                    overrides[collection] = False
+            patch["modules"] = overrides
+
         st.save_org({**org, **patch})
         st.log_activity(actor(), "update", "organizations", org_id, org_id, patch["name"])
         st.build_index()
         flash("Organization updated.", "success")
         return redirect(url_for("views.org_detail", org_id=org_id))
-    return render_template("org_form.html", page="organizations", org=org, values=org)
+    return render_template(
+        "org_form.html", page="organizations", org=org, values=org,
+        modules=_org_form_modules(org),
+    )
 
 
 @bp.post("/organizations/<org_id>/delete")
@@ -573,6 +691,8 @@ def collection_list(org_id: str, collection: str):
         abort(404)
     st = store()
     org = require_org_access(org_id)
+    if not _module_enabled(org, collection):
+        abort(404)
     all_records = st.list_records(org_id, collection)
     if collection == "documents":
         for rec in all_records:
@@ -594,6 +714,19 @@ def collection_list(org_id: str, collection: str):
             facets[key] = facets.get(key, 0) + 1
         facets = dict(sorted(facets.items()))
 
+    # Networks carry an at-a-glance IPAM strip in the table. One subnet lookup per
+    # row is fine at a page of 25, and the summaries are keyed by record id so the
+    # shared record_table partial can stay generic for every other collection.
+    network_summaries = {}
+    network_vlans = {}
+    if collection == "networks":
+        from .netsync import network_summary
+        from .racks import vlan_colour
+
+        for rec in records:
+            network_summaries[rec["id"]] = network_summary(st, org_id, rec)
+            network_vlans[rec["id"]] = vlan_colour(rec.get("vlan_id"), rec.get("name", ""))
+
     return render_template(
         "collection_list.html",
         page=collection,
@@ -611,6 +744,8 @@ def collection_list(org_id: str, collection: str):
         direction=request.args.get("dir", "asc"),
         active_filters={k[2:]: v for k, v in request.args.items() if k.startswith("f_")},
         today=utcnow().date().isoformat(),
+        network_summaries=network_summaries,
+        network_vlans=network_vlans,
     )
 
 
@@ -623,6 +758,8 @@ def record_detail(org_id: str, collection: str, rec_id: str):
         abort(404)
     st = store()
     org = get_org_or_404(org_id)
+    if not _module_enabled(org, collection):
+        abort(404)
     rec = get_record_or_404(org_id, collection, rec_id)
     meta = COLLECTION_META[collection]
 
@@ -644,47 +781,16 @@ def record_detail(org_id: str, collection: str, rec_id: str):
     fields = fields_for(collection, extra)
     body = st.read_doc_body(org_id, rec_id) if collection == "documents" else ""
 
-    related = []
-    for coll, label in RELATED_TYPES:
-        for other in st.list_records(org_id, coll):
-            if other["id"] == rec_id and coll == collection:
-                continue
-            rel = other.get("related_ids") or []
-            if f"{collection}:{rec_id}" in rel:
-                related.append(
-                    {
-                        "collection": coll,
-                        "label": label,
-                        "id": other["id"],
-                        "title": other.get("name")
-                        or other.get("title")
-                        or other.get("filename")
-                        or other["id"],
-                        "subtitle": "",
-                        "direction": "in",
-                    }
-                )
-    for target in rec.get("related_ids") or []:
-        if ":" not in str(target):
-            continue
-        coll, other_id = str(target).split(":", 1)
-        try:
-            other = st.get_record(org_id, coll, other_id)
-        except NotFound:
-            continue
-        related.append(
-            {
-                "collection": coll,
-                "label": COLLECTION_META.get(coll, {}).get("label", coll),
-                "id": other_id,
-                "title": other.get("name")
-                or other.get("title")
-                or other.get("filename")
-                or other_id,
-                "subtitle": other.get("configuration_type") or other.get("username") or "",
-                "direction": "out",
-            }
-        )
+    from .linking import all_for
+
+    related = all_for(st, org_id, collection, rec_id, rec.get("related_ids") or [])
+
+    if collection == "networks":
+        # The Network/IPAM panel lists configurations as "Devices here", with the
+        # address and rack the generic Related Items row cannot show. Dropping them
+        # from the rail keeps one authoritative list instead of two that disagree;
+        # every other linked collection (passwords, documents, racks…) still shows.
+        related = [r for r in related if r.get("collection") != "configurations"]
 
     revs = st.list_revisions(org_id, collection, rec_id)
 
@@ -729,6 +835,22 @@ def record_detail(org_id: str, collection: str, rec_id: str):
                 except OSError:
                     rec["_text"] = ""
 
+    # A rack's own record page gets an inline read-only elevation, so opening
+    # the record still answers "what is in this rack?" without the editor.
+    rack_elevation = None
+    rack_summary = None
+    if collection == "racks":
+        from .racks import Racks
+
+        try:
+            api = Racks(st)
+            rack_elevation = api.elevation(org_id, rec_id)
+            rack_summary = api.rack_summary(org_id, rec)
+        except (NotFound, OSError):
+            # a layout file that cannot be read is not a broken record
+            rack_elevation = None
+            rack_summary = None
+
     otp_code = None
     if collection == "passwords" and rec.get("otp_secret"):
         try:
@@ -747,12 +869,20 @@ def record_detail(org_id: str, collection: str, rec_id: str):
         body=body,
         body_html=render_markdown(body) if body else "",
         related=related,
+        related_groups=related_options(st, org_id, f"{collection}:{rec_id}"),
         revisions=revs,
         otp_code=otp_code,
         fatypes=st.list_fatypes(),
         fields_for=fields_for,
         rail_attachments=rail_attachments,
         rail_passwords=rail_passwords,
+        network_panel=_network_panel(st, org_id, rec) if collection == "networks" else None,
+        config_network=(
+            _config_network_card(st, org_id, rec) if collection == "configurations" else None
+        ),
+        config_rack=_config_rack_card(st, org_id, rec) if collection == "configurations" else None,
+        rack_elevation=rack_elevation,
+        rack_summary=rack_summary,
     )
 
 
@@ -764,45 +894,191 @@ def config_type_map() -> dict:
     return {t["name"]: t["fields"] for t in CONFIGURATION_TYPES}
 
 
+def _after_save(org_id: str, collection: str, rec: dict) -> None:
+    """Cross-collection side effects of a successful save.
+
+    Kept in one place so create and edit cannot drift apart: a configuration
+    joins the network its address belongs to, and a network drives its IPAM
+    subnet.
+    """
+    st = store()
+    if collection == "configurations":
+        from .netsync import sync_config_to_networks
+
+        try:
+            sync_config_to_networks(st, org_id, rec, actor())
+        except Exception:                    # never fail the save for this
+            pass
+    elif collection == "networks":
+        from .ipam import Ipam
+        from .netsync import SyncError, push_network_to_subnet
+
+        try:
+            push_network_to_subnet(st, org_id, rec, Ipam(st), actor())
+        except SyncError as exc:
+            flash(str(exc), "error")
+        except Exception:
+            pass
+
+
 def related_options(st, org_id: str, exclude_id: str = "") -> list[dict]:
-    """Grouped choices for the Related Items picker."""
-    groups = []
-    for coll, label in RELATED_TYPES:
-        items = []
-        for rec in st.list_records(org_id, coll):
-            if rec["id"] == exclude_id:
-                continue
-            items.append(
-                {
-                    "value": f"{coll}:{rec['id']}",
-                    "label": rec.get("name")
-                    or rec.get("title")
-                    or rec.get("filename")
-                    or rec.get("common_name")
-                    or rec["id"],
-                    "sub": rec.get("configuration_type")
-                    or rec.get("username")
-                    or rec.get("folder")
-                    or "",
-                }
-            )
-        if items:
-            groups.append({"collection": coll, "label": label, "entries": items})
-    return groups
+    """Grouped choices for the Related Items picker.
+
+    A thin alias over :func:`linking.picker_groups` so there is exactly one
+    implementation of "what can I link to", and IPAM subnets and racks are
+    linkable from every form without changing any call site.
+    """
+    from .linking import picker_groups
+
+    return picker_groups(st, org_id, exclude=f"{exclude_id}" if ":" in str(exclude_id) else "")
+
+
+def _config_network_card(st, org_id: str, rec: dict) -> dict:
+    """The Network card on a configuration's detail page.
+
+    Two outcomes matter to the reader:
+
+    * the address is inside a documented network, so show that network, its VLAN
+      and a jump straight to the address row in IPAM;
+    * the address is not inside any network — a documentation gap, not an error.
+      The hint offers to create one, prefilled with the address's /24, which is
+      the guess that is right most of the time and is always obviously editable.
+    """
+    from .netsync import network_for_address
+    from .racks import vlan_colour
+
+    network = None
+    if rec.get("network_id"):
+        try:
+            network = st.get_record(org_id, "networks", rec["network_id"])
+        except NotFound:
+            # A network that was deleted leaves a dead id on the configuration;
+            # fall through and try the address rather than showing a broken link.
+            network = None
+    address = str(rec.get("primary_ip") or "").strip()
+    if network is None and address:
+        network = network_for_address(st, org_id, address)
+
+    subnet = None
+    if network:
+        from .ipam import Ipam
+        from .netsync import subnet_for_network
+
+        subnet = subnet_for_network(Ipam(st), org_id, network)
+
+    suggested = ""
+    if network is None and address:
+        # "10.10.1.20" -> "10.10.1.0/24", the CIDR people nearly always mean.
+        parts = address.split(".")
+        if len(parts) == 4 and all(p.isdigit() for p in parts):
+            suggested = ".".join(parts[:3] + ["0"]) + "/24"
+
+    return {
+        "network": network,
+        "subnet": subnet,
+        "address": address,
+        "vlan_colour": vlan_colour(
+            (network or {}).get("vlan_id") or rec.get("vlan_id"),
+            (network or {}).get("name", ""),
+        ),
+        "suggested_cidr": suggested,
+    }
+
+
+def _config_rack_card(st, org_id: str, rec: dict) -> dict | None:
+    """The "Rack & connections" card on a configuration's detail page.
+
+    Everything here is derived from the rack files at render time, so the card is
+    never stale: add a cable in the rack editor and this page shows it on the next
+    load without the configuration being touched. ``rack_links.rack_context``
+    owns that derivation so the settings re-sync can reuse the same logic.
+    """
+    from . import rack_links
+
+    try:
+        context = rack_links.rack_context(st, org_id, rec.get("id"))
+    except (NotFound, OSError, ValueError, TypeError):
+        return None
+    if not context:
+        return None
+
+    # A rack or device deleted between visits leaves nothing useful to link to.
+    rack = context.get("rack") or {}
+    if not rack.get("id"):
+        return None
+
+    device = context.get("device") or {}
+    summary = None
+    try:
+        from .racks import Racks
+
+        summary = Racks(st).rack_summary(org_id, rack)
+    except (NotFound, OSError):
+        summary = None
+
+    return {
+        **context,
+        "summary_rack": summary,
+        "unit": device.get("unit") or rec.get("rack_unit"),
+        "height": device.get("height") or rec.get("rack_height") or 1,
+        "face": device.get("face") or rec.get("rack_face") or "Front",
+    }
+
+
+def _network_panel(st, org_id: str, rec: dict) -> dict:
+    """Everything the Network/IPAM panel on a network's detail page needs.
+
+    Assembled here rather than in the template because the template should not be
+    doing three IPAM lookups inside a Jinja `if` — and because the same numbers
+    show up in the JSON API, so there is one definition of "how full is this
+    subnet".
+
+    The three states the panel distinguishes, in the order it checks them:
+
+    ``on``       IPAM is on and the subnet exists — show utilisation.
+    ``missing``  IPAM is on but there is no subnet (usually no CIDR yet).
+    ``off``      IPAM is off; offer to turn it on.
+    """
+    from .netsync import network_devices, network_summary
+    from .racks import vlan_colour
+
+    summary = network_summary(st, org_id, rec)
+    subnet = summary.get("subnet")
+    if not summary.get("ipam_enabled"):
+        state = "off"
+    elif subnet:
+        state = "on"
+    else:
+        state = "missing"
+
+    devices = network_devices(st, org_id, rec)
+    return {
+        "state": state,
+        "summary": summary,
+        "subnet": subnet,
+        "devices": devices,
+        "vlan_colour": vlan_colour(rec.get("vlan_id"), rec.get("name", "")),
+        "has_cidr": bool(str(rec.get("subnet") or "").strip()),
+    }
 
 
 def _form_value(field, form):
     kind = field.kind
-    if kind == "bool":
+    if kind == "bool" or kind == "switch":
         return coerce_bool(form.get(field.name))
     if kind == "tags":
         return [t.strip() for t in (form.get(field.name) or "").split(",") if t.strip()]
     if kind == "number":
         raw = (form.get(field.name) or "").strip()
+        if not raw:
+            return ""
         try:
-            return float(raw) if raw else ""
+            # Return an int when the value is whole. A VLAN of "77.0" is the
+            # kind of thing that leaks into every comparison downstream.
+            number = float(raw)
         except ValueError:
             return ""
+        return int(number) if number.is_integer() else number
     if kind == "checklist":
         labels = form.getlist(f"{field.name}__label")
         done = set(form.getlist(f"{field.name}__done"))
@@ -818,6 +1094,8 @@ def record_create(org_id: str, collection: str):
         abort(404)
     st = store()
     org = require_org_access(org_id)
+    if not _module_enabled(org, collection):
+        abort(404)
     meta = COLLECTION_META[collection]
     fatypes = st.list_fatypes()
 
@@ -840,7 +1118,9 @@ def record_create(org_id: str, collection: str):
         payload = {"name": ""}
         for fd in fields:
             payload[fd.name] = _form_value(fd, request.form)
-        payload["related_ids"] = [v for v in request.form.getlist("related_ids") if v]
+        from .linking import dedupe as _dedupe
+
+        payload["related_ids"] = _dedupe(request.form.getlist("related_ids"))
         if collection == "flexible_assets":
             payload["flexible_asset_type_id"] = type_id
             payload["flexible_asset_type_name"] = (fat or {}).get("name", "")
@@ -852,6 +1132,7 @@ def record_create(org_id: str, collection: str):
             st.write_doc_body(org_id, rec["id"], request.form.get("body", ""))
         if collection == "attachments":
             return _handle_upload(org_id, rec, request, redirect_after=True)
+        _after_save(org_id, collection, rec)
 
         st.build_index()
         flash(f"{meta['singular']} created.", "success")
@@ -859,6 +1140,15 @@ def record_create(org_id: str, collection: str):
             url_for("views.record_detail", org_id=org_id, collection=collection, rec_id=rec["id"])
         )
 
+    # Prefill from the query string when it names a real field. This is how the
+    # "Document this network" hint on an unlinked configuration arrives with its
+    # CIDR already typed, instead of dropping the reader into a blank form and
+    # asking them to retype the address they just came from.
+    prefill = {
+        name: request.args[name]
+        for name in request.args
+        if any(fd.name == name for fd in fields)
+    }
     return render_template(
         "record_form.html",
         page=collection,
@@ -867,7 +1157,7 @@ def record_create(org_id: str, collection: str):
         collection=collection,
         fields=fields,
         rec=None,
-        values={},
+        values=prefill,
         fatypes=fatypes,
         fat=fat,
         type_id=type_id,
@@ -885,6 +1175,8 @@ def record_edit(org_id: str, collection: str, rec_id: str):
         abort(404)
     st = store()
     org = require_org_access(org_id)
+    if not _module_enabled(org, collection):
+        abort(404)
     rec = get_record_or_404(org_id, collection, rec_id)
     meta = COLLECTION_META[collection]
     fat = None
@@ -907,12 +1199,15 @@ def record_edit(org_id: str, collection: str, rec_id: str):
         patch = {}
         for fd in fields:
             patch[fd.name] = _form_value(fd, request.form)
-        patch["related_ids"] = [v for v in request.form.getlist("related_ids") if v]
+        from .linking import dedupe as _dedupe
+
+        patch["related_ids"] = _dedupe(request.form.getlist("related_ids"))
         if collection == "attachments":
             patch.pop("filename", None)
-        st.update_record(org_id, collection, rec_id, patch, actor())
+        updated = st.update_record(org_id, collection, rec_id, patch, actor())
         if collection == "documents":
             st.write_doc_body(org_id, rec_id, request.form.get("body", ""))
+        _after_save(org_id, collection, updated)
         st.build_index()
         flash(f"{meta['singular']} saved.", "success")
         return redirect(
@@ -937,6 +1232,109 @@ def record_edit(org_id: str, collection: str, rec_id: str):
         selected_related=rec.get("related_ids") or [],
         config_type_map=config_type_map(),
     )
+
+
+@bp.post("/o/<org_id>/checklists/<rec_id>/step")
+def checklist_toggle(org_id: str, rec_id: str):
+    """Tick or untick one step of a checklist without leaving the page.
+
+    Returns JSON so the page can update in place; the record's revision history
+    still records the change, because this goes through the normal update path.
+    """
+    org = require_org_access(org_id)
+    if not _module_enabled(org, "checklists"):
+        abort(404)
+
+    st = store()
+    rec = get_record_or_404(org_id, "checklists", rec_id)
+    steps = list(rec.get("steps") or [])
+
+    try:
+        index = int(request.values.get("index", ""))
+    except (TypeError, ValueError):
+        index = -1
+    if index < 0 or index >= len(steps):
+        return jsonify({"ok": False, "error": "That step no longer exists."}), 404
+
+    done = str(request.values.get("done", "")).strip().lower() in {"1", "true", "on", "yes"}
+    # Rebuild the list so the stored record keeps plain dataclass-shaped dicts.
+    updated = [
+        {"label": str(step.get("label") or ""), "done": done if i == index else bool(step.get("done"))}
+        for i, step in enumerate(steps)
+    ]
+    st.update_record(org_id, "checklists", rec_id, {"steps": updated}, actor())
+    st.build_index()
+
+    completed = sum(1 for step in updated if step["done"])
+    total = len(updated)
+    return jsonify(
+        {
+            "ok": True,
+            "done": done,
+            "completed": completed,
+            "total": total,
+            "percent": round(completed / total * 100, 1) if total else 0.0,
+        }
+    )
+
+
+@bp.post("/o/<org_id>/<collection>/<rec_id>/related")
+def related_add(org_id: str, collection: str, rec_id: str):
+    """Append links from the record's own page, without a trip to the editor.
+
+    Additive on purpose: confirming the picker on a detail page must never drop
+    the links somebody else already made from the other side.
+    """
+    if collection not in ORG_COLLECTIONS:
+        abort(404)
+    st = store()
+    get_org_or_404(org_id)
+    rec = get_record_or_404(org_id, collection, rec_id)
+
+    from .linking import dedupe, make_ref, resolve
+
+    incoming = dedupe(request.form.getlist("related_ids"))
+    if not incoming:
+        flash("Nothing selected, so nothing changed.", "info")
+        return redirect(url_for("views.record_detail", org_id=org_id,
+                                collection=collection, rec_id=rec_id))
+
+    merged = dedupe(list(rec.get("related_ids") or []) + incoming)
+    added = [ref for ref in merged if ref not in (rec.get("related_ids") or [])]
+    if not added:
+        flash("Those items are already linked.", "info")
+        return redirect(url_for("views.record_detail", org_id=org_id,
+                                collection=collection, rec_id=rec_id))
+
+    st.update_record(org_id, collection, rec_id, {"related_ids": merged}, actor())
+    st.build_index()
+    flash(f"Linked {len(added)} item{'' if len(added) == 1 else 's'}.", "success")
+    return redirect(url_for("views.record_detail", org_id=org_id,
+                            collection=collection, rec_id=rec_id))
+
+
+@bp.post("/o/<org_id>/<collection>/<rec_id>/related/remove")
+def related_remove(org_id: str, collection: str, rec_id: str):
+    """Unlink one ref from this side of the relation."""
+    if collection not in ORG_COLLECTIONS:
+        abort(404)
+    st = store()
+    get_org_or_404(org_id)
+    rec = get_record_or_404(org_id, collection, rec_id)
+
+    ref = (request.form.get("ref") or "").strip()
+    current = list(rec.get("related_ids") or [])
+    if not ref or ref not in current:
+        flash("That link was not on this record, so nothing changed.", "info")
+        return redirect(url_for("views.record_detail", org_id=org_id,
+                                collection=collection, rec_id=rec_id))
+
+    st.update_record(org_id, collection, rec_id,
+                     {"related_ids": [r for r in current if r != ref]}, actor())
+    st.build_index()
+    flash("Unlinked.", "success")
+    return redirect(url_for("views.record_detail", org_id=org_id,
+                            collection=collection, rec_id=rec_id))
 
 
 @bp.post("/o/<org_id>/<collection>/<rec_id>/delete")
@@ -1172,6 +1570,32 @@ def api_search():
 # ---------------------------------------------------------------------------
 # settings / flexible asset types / activity / trash
 # ---------------------------------------------------------------------------
+def _net_gaps(st, settings_store) -> dict:
+    """Documentation gaps across the organizations Settings is allowed to see.
+
+    Settings is reached before any organization is chosen, so it mirrors the
+    scoping rule the navigation uses: single-org vaults report on the primary
+    organization only, everything else reports on every visible organization.
+    """
+    from .netsync import documentation_gaps_for_orgs
+
+    orgs = scoped_orgs()
+    if settings_store.is_single_org():
+        primary = resolve_primary_org(orgs, settings_store)
+        orgs = [primary] if primary else []
+    try:
+        return documentation_gaps_for_orgs(st, orgs)
+    except Exception:                       # a broken vault must not break Settings
+        return {
+            "subnets_without_network": [],
+            "networks_without_subnet": [],
+            "orphan_count": 0,
+            "missing_count": 0,
+            "total": 0,
+            "subnet_count": 0,
+        }
+
+
 @bp.get("/settings")
 def settings():
     from .accounts import user_store
@@ -1186,6 +1610,23 @@ def settings():
     settings_store = current_app.extensions["settings"]
     appearance = settings_store.appearance()
     active = settings_store.active_palette()
+
+    # Modules panel: every optional section, its global state, and whether the
+    # organization in view has overridden it.
+    from .modules import OPTIONAL_MODULES, defaults as _module_defaults, overrides_for
+
+    orgs_for_modules = scoped_orgs()
+    focus_org = orgs_for_modules[0] if orgs_for_modules else None
+    globals_ = _module_defaults(settings_store)
+    overrides_ = overrides_for(focus_org)
+    modules = [
+        {
+            **m,
+            "enabled": globals_.get(m["collection"], True),
+            "overridden": m["collection"] in overrides_,
+        }
+        for m in OPTIONAL_MODULES
+    ]
 
     # Show the user's own custom palette in the editor; pre-fill it from the
     # active palette the first time so "custom" starts somewhere sensible.
@@ -1219,7 +1660,72 @@ def settings():
         primary_org=resolve_primary_org(st.list_orgs(), settings_store),
         orgs=st.list_orgs(),
         user_count=local_accounts,
+        # Drift counts for the Networks & IPAM card: a re-sync button without
+        # numbers beside it is a button nobody can decide whether to press.
+        net_gaps=_net_gaps(st, settings_store),
+        modules=modules,
     )
+
+
+# ---------------------------------------------------------------------------
+# settings: which optional modules exist
+# ---------------------------------------------------------------------------
+@bp.post("/settings/modules")
+def settings_modules():
+    """Save the global on/off switch for each optional collection.
+
+    Unchecked boxes are simply absent from a form post, so every module is
+    written explicitly rather than only the ones that changed — otherwise
+    unchecking could never be recorded.
+    """
+    settings_store = current_app.extensions["settings"]
+    from .modules import MODULE_COLLECTIONS
+
+    patch = {"modules": {}}
+    for collection in MODULE_COLLECTIONS:
+        patch["modules"][collection] = request.form.get(collection) == "1"
+
+    settings_store.save(patch)
+    current_app.extensions["store"].log_activity(
+        actor(), "update", "settings", "modules", None, "modules updated"
+    )
+
+    enabled_count = sum(1 for v in patch["modules"].values() if v)
+    flash(
+        f"Modules saved — {enabled_count} of {len(MODULE_COLLECTIONS)} optional sections on.",
+        "success",
+    )
+    return redirect(url_for("views.settings") + "#panel-modules")
+
+
+@bp.post("/o/<org_id>/modules")
+def org_modules(org_id: str):
+    """Save one organization's module overrides.
+
+    A submitted value of "inherit" clears the override so the org follows the
+    global setting again; "on"/"off" pins it either way.
+    """
+    st = store()
+    org = require_org_access(org_id)
+    from .modules import MODULE_COLLECTIONS
+
+    overrides: dict[str, bool] = {}
+    for collection in MODULE_COLLECTIONS:
+        value = (request.form.get(f"module_{collection}") or "inherit").strip()
+        if value == "on":
+            overrides[collection] = True
+        elif value == "off":
+            overrides[collection] = False
+        # "inherit" leaves the key out entirely
+
+    st.update_record(org_id, "organizations", org_id, {"modules": overrides}, actor())
+    st.build_index()
+    flash(
+        f"Module overrides saved for {org.get('name') or org_id} "
+        f"({len(overrides)} pinned, the rest follow the global defaults).",
+        "success",
+    )
+    return redirect(url_for("views.org_edit_in_context", org_id=org_id))
 
 
 # ---------------------------------------------------------------------------
@@ -1538,8 +2044,15 @@ def quick_create():
     )
 
 
-@bp.get("/passwords/vault")
-def password_vault():
+@bp.get("/passwords")
+def passwords_all():
+    """Every credential across every organization, in one table.
+
+    This is the half of the old "Password vault" that was actually useful: a
+    single place to search when you know the name but not which client it
+    belongs to. It reads the same ``passwords`` records the per-organization
+    section does — it is a view, not a second store.
+    """
     st = store()
     orgs = scoped_orgs()
     scope = request.args.get("org") or ""
@@ -1563,6 +2076,32 @@ def password_vault():
         scope=scope,
         q=(request.args.get("q") or ""),
     )
+
+
+@bp.get("/passwords/vault")
+def password_vault():
+    """Keep the old vault URL working, but land on the real Passwords page.
+
+    There used to be two sections — *Passwords* (per organization) and
+    *Password vault* (the same records flattened across organizations) — which
+    meant two nav entries, two tables and no way to tell them apart. There is one
+    section now. This route survives so bookmarks, the command palette and old
+    links still arrive somewhere useful.
+    """
+    orgs = scoped_orgs()
+    scope = request.args.get("org") or ""
+    settings_store = current_app.extensions["settings"]
+
+    query = ""
+    if request.args.get("q"):
+        query = "?q=" + request.args["q"]
+    if scope:
+        return redirect(f"/o/{scope}/passwords{query}")
+    if settings_store.is_single_org():
+        primary = resolve_primary_org(orgs, settings_store)
+        if primary:
+            return redirect(f"/o/{primary['id']}/passwords{query}")
+    return redirect("/passwords" + query)
 
 
 # ---------------------------------------------------------------------------

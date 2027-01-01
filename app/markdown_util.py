@@ -42,7 +42,9 @@ ALLOWED_ATTRS = {
     "*": ["class", "id", "title"],
     "a": ["href", "title", "rel", "target"],
     "img": ["src", "alt", "title", "width", "height"],
-    "input": ["type", "checked", "disabled"],
+    # aria-label is allowed so a rendered task checkbox carries its item's text
+    # as its accessible name; the control is decorative and disabled.
+    "input": ["type", "checked", "disabled", "aria-label", "title"],
     "th": ["align"],
     "td": ["align"],
     "code": ["class"],
@@ -60,7 +62,21 @@ def _task_lists(text: str) -> str:
         if m:
             indent, mark, label = m.groups()
             checked = " checked" if mark.lower() == "x" else ""
-            out.append(f'{indent}<input type="checkbox" disabled{checked}> {label}')
+            # The checkbox is decorative: the state lives in the text and the
+            # control is disabled. Give it the item's text as its accessible
+            # name so a screen reader says "Mark the DNS record, checkbox,
+            # checked" instead of just "checkbox" eight times.
+            safe = (
+                label.replace("&", "&amp;")
+                .replace('"', "&quot;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+            )
+            state = "Done" if mark.lower() == "x" else "Not done"
+            out.append(
+                f'{indent}<input type="checkbox" disabled{checked} '
+                f'aria-label="{state}: {safe}" title="{state}"> {label}'
+            )
         else:
             out.append(line)
     return "\n".join(out)

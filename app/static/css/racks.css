@@ -1,0 +1,1509 @@
+/* ==========================================================================
+   Rack layout editor — elevation, palette, inspector, cables
+   Loaded only by rack_view.html / rack_overview.html so the rest of the app
+   never pays for it. Everything colour-wise comes from app.css tokens; the
+   only fixed colours are per-device-type and per-VLAN, both of which are
+   chosen in app/racks.py to stay legible in either theme.
+   ========================================================================== */
+
+.rack-page {
+  /* One source of truth for a rack unit. The grid rows, every device box and
+     (via JS) every cable anchor are measured against this, so the zoom
+     control is a single variable write. */
+  --u-h-base: 22px;
+  --rack-zoom: 1;
+  --u-h: calc(var(--u-h-base) * var(--rack-zoom));
+  --rail-w: 34px;
+  --rail-y: 7px;
+  /* Runway to the right of the rack for cable bundles. Lives inside the strip
+     so nothing has to overflow (and be clipped) to reach it. */
+  --cable-lane: 86px;
+  --rack-accent: var(--orange-500);
+  --rack-link: #0891b2;
+}
+
+/* ------------------------------- page shell ------------------------------- */
+.rack-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr) 326px;
+  gap: 14px;
+  align-items: start;
+}
+
+/* Three columns need roughly 1060px: 232 palette + 460 rack + 326 inspector
+   plus gaps. Below that the palette stops being a rail and becomes a row above
+   the rack, so the elevation and the inspector stay visible together — the
+   elevation is the page, and it must never be the thing that gets pushed off. */
+@media (max-width: 1120px) {
+  .rack-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+  .rack-rail-left { grid-column: 1 / -1; order: 3; }
+  .rack-rail-left .card { margin-top: 0; }
+  /* a horizontal palette: groups tile instead of stacking into a tall column */
+  .rack-palette-scroll {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 0 14px;
+    max-height: 210px;
+    min-height: 0;
+  }
+  .palette-group { break-inside: avoid; align-self: start; }
+  .rack-rail-centre { order: 1; }
+  .rack-rail-right { order: 2; }
+}
+@media (max-width: 880px) {
+  .rack-layout { grid-template-columns: minmax(0, 1fr); }
+  .rack-rail-right { grid-column: 1 / -1; order: 2; }
+  .inspector-card { position: static; }
+  .rack-canvas-wrap { padding-inline: 4px; }
+}
+
+/* ------------------------- the strip itself ------------------------------- */
+.rack-strip {
+  position: relative;
+  width: min(100%, 470px);
+  padding: var(--rail-y) var(--rail-w);
+  /* Cable runway: reserved inside the strip so the curves are never clipped by
+     the card's own overflow, and so the rack body keeps the left two thirds. */
+  padding-right: calc(var(--rail-w) + var(--cable-lane, 86px));
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background:
+    linear-gradient(90deg,
+      var(--surface-3) 0 var(--rail-w),
+      transparent var(--rail-w) calc(100% - var(--rail-w) - var(--cable-lane, 86px)),
+      var(--surface-3) calc(100% - var(--rail-w) - var(--cable-lane, 86px)) 100%),
+    var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--surface);
+}
+
+.rack-strip::before,
+.rack-strip::after {
+  content: "";
+  position: absolute;
+  top: var(--rail-y);
+  bottom: var(--rail-y);
+  width: 5px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--border-strong) 0 2px,
+    transparent 2px 4px
+  );
+  opacity: .55;
+}
+.rack-strip::before { left: 7px; }
+.rack-strip::after { right: 7px; }
+
+/* -------------------------------- palette --------------------------------- */
+/* These names are shared with the command palette in app.css, so each rule is
+   scoped to .rack-palette-scroll: that wins on specificity without renaming
+   anything in the template. */
+.rack-palette-scroll {
+  max-height: calc(100vh - 300px);
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.rack-search { position: relative; padding: 8px 8px 0; }
+.rack-search svg.ico {
+  position: absolute;
+  left: 17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.rack-search input {
+  height: 30px;
+  min-height: 30px;
+  padding-left: 27px;
+  font-size: 12.5px;
+}
+
+.rack-palette-scroll .palette-group + .palette-group { margin-top: 6px; }
+.rack-palette-scroll .palette-form { margin: 0; }
+
+.rack-palette-scroll .palette-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 6px 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.rack-palette-scroll .palette-group-head .n {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-3);
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  padding: 0 5px;
+  letter-spacing: 0;
+}
+
+.rack-palette-scroll .palette-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: grab;
+}
+.rack-palette-scroll .palette-item:hover,
+.rack-palette-scroll .palette-item:focus-visible {
+  background: var(--surface-3);
+  border-color: var(--border);
+  outline: none;
+}
+.rack-palette-scroll .palette-item:active { cursor: grabbing; }
+.rack-palette-scroll .palette-item .ico {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  color: var(--text-3);
+}
+.rack-palette-scroll .palette-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rack-palette-scroll .palette-sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rack-palette-scroll .palette-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: 0 0 9px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18);
+}
+.rack-palette-scroll .palette-add {
+  margin-left: auto;
+  flex: 0 0 auto;
+  opacity: 0;
+  color: var(--text-2);
+}
+.rack-palette-scroll .palette-item:hover .palette-add,
+.rack-palette-scroll .palette-item:focus-visible .palette-add { opacity: 1; }
+.rack-palette-scroll .palette-empty {
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ------------------------------ rack frame -------------------------------- */
+.rack-frame-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-2);
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.rack-canvas-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 12px 10px 16px;
+  overflow-x: auto;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(16, 42, 67, .05), transparent 70%),
+    var(--surface);
+}
+[data-theme="dark"] .rack-canvas-wrap {
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(120, 170, 220, .05), transparent 70%),
+    var(--surface);
+}
+
+/* segmented Front / Back / Both control */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+.segmented button {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: none;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 4px 10px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.segmented button:last-child { border-right: 0; }
+.segmented button:hover { background: var(--surface-3); color: var(--text); }
+.segmented button[aria-pressed="true"] {
+  background: var(--blue-100);
+  color: var(--blue-600);
+  font-weight: 600;
+}
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent-text, var(--blue-500));
+  outline-offset: -2px;
+}
+
+.zoom-control {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.zoom-control button {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1;
+}
+.zoom-control button:hover { background: var(--surface-3); color: var(--text); }
+.zoom-control .zoom-value {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 40px;
+  text-align: center;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  padding: 0 2px;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* operator-tool micro-typography: small uppercase mono section labels */
+.rack-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rack-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rack-canvas {
+  position: relative;
+  height: calc(var(--u-h) * var(--u-total, 42));
+  background: var(--surface);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+
+/* the U grid: one row per unit, top-down, U1 at the bottom */
+.rack-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  /* Both faces are always in the DOM so switching face is a pure CSS change.
+     In front/back view the back cells are hidden rather than laid out, which is
+     what stops them stacking underneath the front and overflowing the canvas
+     (they used to swallow clicks meant for the legend below). */
+  grid-template-columns: repeat(var(--rack-cols, 1), minmax(0, 1fr));
+  grid-auto-rows: var(--u-h);
+  grid-auto-flow: row;
+}
+
+/* one column: only the visible face participates in layout */
+.rack-page[data-view="front"] .rack-cell.cell-back,
+.rack-page[data-view="back"] .rack-cell.cell-front {
+  display: none;
+}
+
+/* two columns: both faces side by side, one row per unit */
+.rack-page[data-view="both"] .rack-grid { --rack-cols: 2; }
+.rack-page[data-view="both"] .rack-cell.cell-front { grid-column: 1; }
+.rack-page[data-view="both"] .rack-cell.cell-back  { grid-column: 2; }
+.rack-page[data-view="back"] .rack-cell.cell-back  { grid-column: 1; }
+
+/* in the single-face views the grid must not reserve a row per face */
+.rack-page[data-view="front"] .rack-canvas,
+.rack-page[data-view="back"] .rack-canvas { --rack-cols: 1; }
+.rack-cell {
+  position: relative;
+  border-bottom: 1px solid var(--border-2);
+  border-right: 1px solid var(--border-2);
+  min-width: 0;
+}
+.rack-cell:nth-child(even) { border-right: 0; }
+.rack-page[data-view="front"] .rack-cell,
+.rack-page[data-view="back"] .rack-cell { border-right: 0; }
+.rack-cell.is-empty::after {
+  /* The dashed slot: an empty U should still read as a slot you could drop
+     into. Drawn from the strong border so it survives the dark theme, where
+     --border-2 is all but invisible. */
+  content: "";
+  position: absolute;
+  inset: 2px 4px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 2px;
+  opacity: .45;
+}
+.rack-cell.is-empty:hover::after { opacity: .9; border-color: var(--blue-500); }
+
+/* U numbers: a gutter either side, pinned to the row they label */
+.rack-ruler {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--rail-w);
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--text-3);
+  user-select: none;
+  pointer-events: none;
+}
+/* The gutters sit in the strip's side padding. The right one has to clear the
+   cable runway as well, or the numbers land on top of the cable bundle. */
+.rack-ruler.left {
+  left: calc(var(--rail-w) * -1);
+  text-align: right;
+  padding-right: 4px;
+}
+.rack-ruler.right {
+  right: calc((var(--rail-w) + var(--cable-lane)) * -1);
+  text-align: left;
+  padding-left: 4px;
+}
+.rack-tick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--u-h);
+  font-variant-numeric: tabular-nums;
+  opacity: .85;
+}
+.rack-ruler.right .rack-tick { justify-content: flex-start; }
+.rack-tick.is-major { color: var(--text-2); font-weight: 600; }
+.rack-tick span {
+  display: inline-block;
+  min-width: 14px;
+}
+
+/* ----------------------------- device boxes -------------------------------- */
+.rack-devices {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;   /* boxes opt back in individually */
+}
+
+.rack-device {
+  --dev: var(--blue-600);
+  position: absolute;
+  top: calc(var(--u-top) * var(--u-h) + 1px);
+  height: calc(var(--u-span) * var(--u-h) - 2px);
+  left: 1px;
+  width: calc(100% - 2px);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 7px;
+  border: 1px solid color-mix(in srgb, var(--dev) 55%, var(--border-strong));
+  border-radius: 2px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .10), transparent 45%),
+    linear-gradient(90deg, color-mix(in srgb, var(--dev) 26%, var(--surface)) 0%,
+                    color-mix(in srgb, var(--dev) 13%, var(--surface)) 55%,
+                    var(--surface-2) 100%);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.1;
+  /* Only the handle on the left starts a drag; the rest of the box is a
+     button that selects. Showing a grab cursor everywhere told people they
+     could drag from anywhere and then nothing happened. */
+  cursor: pointer;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+  text-align: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
+  transition: box-shadow .12s ease, border-color .12s ease, opacity .12s ease;
+}
+[data-theme="dark"] .rack-device {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 45%),
+    linear-gradient(90deg, color-mix(in srgb, var(--dev) 34%, var(--surface)) 0%,
+                    color-mix(in srgb, var(--dev) 16%, var(--surface)) 55%,
+                    var(--surface-2) 100%);
+}
+.rack-device:hover,
+.rack-device:focus-visible {
+  border-color: var(--rack-accent);
+  outline: none;
+  z-index: 4;
+}
+/* pressing the box selects it — that is not a drag, so keep the pointer */
+.rack-device:active { cursor: pointer; }
+.rack-device.is-selected {
+  border-color: var(--rack-accent);
+  box-shadow: 0 0 0 2px var(--rack-accent), 0 6px 18px rgba(16, 42, 67, .28);
+  z-index: 5;
+}
+.rack-device.is-dragging {
+  opacity: .85;
+  z-index: 8;
+  box-shadow: 0 10px 26px rgba(16, 42, 67, .35);
+  cursor: grabbing;
+}
+.rack-device.is-dimmed { opacity: .32; }
+
+/* left status rail, like a faceplate LED strip */
+.rack-device::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px 0 0 2px;
+  background: var(--dev);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dev) 65%, transparent);
+}
+
+.rack-device .dev-icon {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--dev) 82%, var(--text));
+  display: grid;
+  place-items: center;
+}
+.rack-device .dev-icon svg.ico { width: 12px; height: 12px; }
+.rack-device .dev-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: -.1px;
+}
+.rack-device .dev-type {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-device .dev-u {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--text-3);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-pill);
+  padding: 0 5px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.rack-device[data-span="1"] { padding-inline: 6px 5px; }
+.rack-device[data-span="1"] .dev-type { display: none; }
+
+/* port squares */
+.rack-device .dev-spacer { margin-left: auto; }
+
+.rack-ports {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+  align-items: center;
+  overflow: hidden;
+}
+.rack-ports .port-more {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.rack-port {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  padding: 0;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: transform .1s ease, box-shadow .1s ease;
+}
+.rack-port:hover,
+.rack-port:focus-visible {
+  transform: scale(1.55);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--rack-link);
+  z-index: 3;
+}
+.rack-port.is-cabled {
+  border-color: transparent;
+  background: var(--port-colour, var(--rack-link));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .22);
+}
+.rack-port.is-target {
+  box-shadow: 0 0 0 2px var(--rack-accent);
+  transform: scale(1.5);
+}
+
+/* children (VMs / containers / services) live inside their host box */
+.rack-children {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.rack-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 76px;
+  padding: 0 3px;
+  border: 1px dashed color-mix(in srgb, var(--dev) 62%, var(--border-strong));
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--surface) 78%, var(--dev));
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rack-child svg.ico { width: 8px; height: 8px; flex: 0 0 8px; opacity: .8; }
+
+/* ------------------------------- cables ----------------------------------- */
+.rack-cables {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;      /* cables must reach into the runway */
+  pointer-events: none;
+  z-index: 6;             /* above device faces, below the inspector overlays */
+}
+.rack-cables path.cable {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .82;
+  pointer-events: stroke;
+  cursor: pointer;
+  transition: opacity .12s ease;
+}
+.rack-cables path.cable.is-dimmed { opacity: .1; }
+.rack-cables path.cable:hover { opacity: 1; }
+.rack-cables path.cable.is-selected {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+.rack-cables .cable-cap {
+  fill: var(--surface);
+  stroke-width: 2;
+  pointer-events: none;
+}
+.rack-cables .cable-halo {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.rack-cables .cable-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  fill: var(--text-2);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 2.5px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* hover / drag tooltip */
+.rack-tip {
+  position: fixed;
+  z-index: 90;
+  max-width: 280px;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .1s ease;
+}
+.rack-tip.show { opacity: 1; visibility: visible; }
+.rack-tip strong { display: block; font-size: 12.5px; }
+.rack-tip .tip-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* ------------------------------ VLAN legend -------------------------------- */
+.rack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--border-2);
+}
+.vlan-chip .vlan-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.vlan-chip .vlan-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--chip-colour);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18);
+}
+
+/* ------------------------------- inspector --------------------------------- */
+.inspector-card { position: sticky; top: calc(var(--topbar-h) + 12px); }
+.inspector-body { padding: 12px 13px; }
+.inspector-empty {
+  padding: 18px 14px 20px;
+  text-align: center;
+  color: var(--text-3);
+}
+.inspector-empty svg.ico { width: 24px; height: 24px; opacity: .4; }
+.inspector-empty p { font-size: 12.5px; margin: 8px 0 0; }
+
+.insp-section + .insp-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-2);
+}
+.insp-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.insp-section-head .spacer { margin-left: auto; }
+
+.insp-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
+.insp-field:last-child { margin-bottom: 0; }
+.insp-field label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.insp-field input,
+.insp-field select,
+.insp-field textarea {
+  font-size: 12.5px;
+  padding: 5px 7px;
+  min-height: 29px;
+}
+.insp-field textarea { min-height: 54px; }
+.insp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.insp-row.three { grid-template-columns: 1fr 1fr 1fr; }
+
+.insp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.insp-actions .btn { flex: 1 1 auto; }
+
+.insp-list { display: flex; flex-direction: column; gap: 2px; }
+.insp-list-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font-size: 12px;
+  color: var(--text);
+  min-width: 0;
+}
+.insp-list-item:hover { background: var(--surface-2); border-color: var(--border-2); }
+.insp-list-item .ico { width: 12px; height: 12px; color: var(--text-3); flex: 0 0 12px; }
+.insp-list-item .grow { min-width: 0; flex: 1 1 auto; }
+.insp-list-item .sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-list-item .name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-list-item .icon-btn { width: 22px; height: 22px; flex: 0 0 22px; }
+.insp-list-item .icon-btn svg.ico { width: 13px; height: 13px; }
+
+.insp-cable-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.insp-cable-line .cable-dash {
+  flex: 1 1 12px;
+  min-width: 8px;
+  height: 0;
+  border-top: 2px solid var(--line-colour, var(--text-3));
+  border-radius: 2px;
+}
+.insp-cable-line.with-gap { gap: 6px; }
+
+
+.insp-hint {
+  display: flex;
+  gap: 9px;
+  padding: 10px 11px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.insp-hint svg.ico { width: 14px; height: 14px; flex: 0 0 14px; margin-top: 1px; }
+.insp-hint kbd { margin: 0 1px; }
+
+/* the util bar reused from IPAM, hoisted here so racks own their own copy */
+.rack-page .util-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+.rack-page .util-bar > i { display: block; height: 100%; background: var(--blue-600); }
+.rack-page .util-bar.warn > i { background: var(--warn); }
+.rack-page .util-bar.danger > i { background: var(--danger); }
+
+/* ------------------------------ drop targets ------------------------------- */
+.rack-cell.is-drop-target::after {
+  border-color: var(--rack-accent);
+  border-style: solid;
+  background: color-mix(in srgb, var(--rack-accent) 14%, transparent);
+  opacity: 1;
+}
+.rack-device.is-drop-target {
+  border-color: var(--rack-accent);
+  box-shadow: 0 0 0 2px var(--rack-accent);
+}
+body.rack-dragging-file .rack-canvas { box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* --------------------------- fallback tables ------------------------------- */
+.rack-fallback { margin-top: 16px; }
+.rack-fallback details > summary {
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+.rack-fallback .fallback-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 10px;
+}
+@media (max-width: 900px) {
+  .rack-fallback .fallback-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.noscript-note {
+  margin-bottom: 12px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+/* --------------------------- overview page --------------------------------- */
+.rack-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+.rack-card {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+.rack-card:hover {
+  border-color: var(--blue-600);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+.rack-card-body { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; }
+.rack-card h3 { font-size: 13.5px; }
+.rack-card .meta { font-size: 11.5px; color: var(--text-3); }
+.thumb {
+  flex: 0 0 74px;
+  align-self: flex-start;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.thumb svg { display: block; width: 100%; height: auto; }
+
+/* --------------------- small-screen + motion niceties ---------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .rack-device,
+  .rack-port,
+  .rack-cables path.cable,
+  .rack-tip { transition: none; }
+  .rack-port:hover,
+  .rack-port:focus-visible { transform: none; }
+}
+
+@media print {
+  .rack-rail-left,
+  .inspector-card,
+  .rack-frame-head .page-actions { display: none !important; }
+  .rack-layout { display: block; }
+}
+
+/* ==========================================================================
+   Chrome the elevation depends on: the frame head toolbar, the segmented
+   face/route toggles, the zoom control, the device palette and the hover tip.
+   These were lost in a rewrite; they are appended so the order stays stable.
+   ========================================================================== */
+
+/* ------------------------------ frame head -------------------------------- */
+.rack-frame {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: visible;      /* the cable runway escapes to the right */
+}
+
+.rack-frame-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-2);
+  background: var(--surface-2);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.rack-frame-head .rack-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.rack-frame-head .rack-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rack-frame-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border-2);
+  background: var(--surface-2);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* ------------------------------- segmented -------------------------------- */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.segmented button {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: none;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text-2);
+  padding: 4px 9px;
+  cursor: pointer;
+  line-height: 1.5;
+  min-height: 26px;
+}
+.segmented button:last-child { border-right: 0; }
+.segmented button:hover { background: var(--surface-3); color: var(--text); }
+.segmented button[aria-pressed="true"] {
+  background: var(--blue-100);
+  color: var(--blue-600);
+  font-weight: 600;
+}
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent-text, var(--blue-500));
+  outline-offset: -2px;
+}
+
+/* ------------------------------ zoom control ------------------------------ */
+.zoom-control {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.zoom-control button {
+  appearance: none;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-2);
+  width: 24px;
+  height: 26px;
+  cursor: pointer;
+}
+.zoom-control button:hover { background: var(--surface-3); color: var(--text); }
+.zoom-control button:focus-visible { outline: 2px solid var(--accent-text, var(--blue-500)); outline-offset: -2px; }
+
+.zoom-control .zoom-value,
+.zoom-control #zoom-value {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  min-width: 38px;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  line-height: 26px;
+}
+
+/* -------------------------------- palette --------------------------------- */
+.rack-palette-scroll {
+  max-height: calc(100vh - 300px);
+  min-height: 160px;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+  scrollbar-width: thin;
+}
+
+.palette-form { margin: 0; }
+
+.palette-group + .palette-group { margin-top: 4px; }
+
+.palette-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.palette-group-head .n {
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--text-3);
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  text-align: left;
+  cursor: grab;
+  line-height: 1.35;
+  min-height: 26px;
+}
+.palette-item:hover,
+.palette-item:focus-visible {
+  background: var(--surface-3);
+  border-color: var(--border);
+  outline: none;
+}
+.palette-item:active { cursor: grabbing; }
+
+.palette-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 8px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16);
+}
+
+.palette-item .palette-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-item .palette-sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-item .palette-add {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border-radius: 3px;
+  color: var(--text-3);
+  opacity: 0;
+}
+.palette-item:hover .palette-add,
+.palette-item:focus-visible .palette-add { opacity: 1; color: var(--blue-600); }
+.palette-item .palette-add svg.ico { width: 12px; height: 12px; }
+
+.palette-empty {
+  padding: 12px 6px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  margin: 0;
+}
+
+/* ------------------------------ hover tooltip ------------------------------ */
+.rack-tip {
+  position: fixed;
+  z-index: 90;
+  max-width: 280px;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .1s ease;
+}
+.rack-tip.show { opacity: 1; visibility: visible; }
+.rack-tip strong { display: block; font-size: 12.5px; }
+.rack-tip .tip-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* ------------------------------ vlan chips -------------------------------- */
+.vlan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  line-height: 17px;
+}
+.vlan-chip:hover { border-color: var(--border-strong); background: var(--surface-3); }
+.vlan-chip[aria-pressed="true"] {
+  border-color: var(--chip-colour, var(--blue-600));
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--chip-colour, var(--blue-600));
+}
+.vlan-chip .vlan-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.vlan-chip .vlan-dot { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 8px; }
+
+/* ------------------------------- inspector -------------------------------- */
+.inspector-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.inspector-body { padding: 10px 12px 12px; }
+.inspector-body .field + .field { margin-top: 8px; }
+
+.insp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.insp-row + .insp-row, .insp-row + .insp-field { margin-top: 8px; }
+
+.insp-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.insp-field .lbl { font-size: var(--fs-xs); }
+.insp-field input, .insp-field select, .insp-field textarea { min-height: 30px; font-size: 12.5px; }
+.insp-field textarea { min-height: 44px; }
+
+.insp-hint {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.insp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.insp-section { margin-top: 14px; border-top: 1px solid var(--border-2); padding-top: 10px; }
+.insp-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+.insp-section-head svg.ico { width: 13px; height: 13px; color: var(--text-3); }
+
+.insp-list { display: flex; flex-direction: column; gap: 2px; }
+.insp-list-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 2px;
+  font-size: 12px;
+  min-width: 0;
+  border-radius: var(--radius);
+}
+.insp-list-item:hover { background: var(--surface-2); }
+.insp-list-item .mono { font-family: var(--mono); }
+.insp-list-item strong { font-weight: 600; font-size: 12px; }
+
+.insp-cable-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 0 10px;
+  font-size: 12.5px;
+}
+
+.insp-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin-bottom: 10px;
+}
+/* Three tiles on one baseline grid. The labels are short enough to fit a
+   ~92px tile at 10px mono; anything longer wraps rather than hyphenating. */
+.insp-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.insp-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  min-width: 0;
+}
+.insp-stat b,
+.insp-stat .n {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.4px;
+  line-height: 1.1;
+}
+.insp-stat span,
+.insp-stat .k {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.inspector-empty {
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* ------------------------------- misc bits -------------------------------- */
+.noscript-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+
+.rack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--border-2);
+}
+
+.rack-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rack-search input {
+  width: 100%;
+  min-height: 30px;
+  font-size: 12.5px;
+}
+
+/* ------------------------------ grab handle -------------------------------- */
+/* The one place a device can be picked up. It sits on the left edge so the port
+   squares on the right stay free for cabling, and it only becomes visible on
+   hover/focus so the elevation stays quiet. */
+.rack-device .dev-grab {
+  flex: 0 0 14px;
+  width: 14px;
+  align-self: stretch;
+  margin-left: -4px;
+  display: grid;
+  place-items: center;
+  border-radius: 2px 0 0 2px;
+  color: var(--text-3);
+  cursor: grab;               /* the one place a drag can start */
+  opacity: 0;
+  transition: opacity .12s ease, background .12s ease, color .12s ease;
+}
+
+.rack-device:hover .dev-grab,
+.rack-device:focus-within .dev-grab,
+.rack-device.is-selected .dev-grab {
+  opacity: .85;
+}
+
+.rack-device .dev-grab:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--dev) 30%, transparent);
+}
+
+.rack-device .dev-grab:active { cursor: grabbing; }
+
+.rack-device .dev-grab svg.ico {
+  width: 10px;
+  height: 10px;
+  pointer-events: none;   /* the span is the target, not the glyph */
+}
+
+/* A device is only draggable via the handle, so give the rest of the box the
+   "clickable" cursor rather than the grab cursor. */
+.rack-device { cursor: pointer; }
+.rack-device.is-dragging { cursor: grabbing; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rack-device .dev-grab { transition: none; }
+}
+
+/* ==========================================================================
+   Face switching — front / back / both
+   --------------------------------------------------------------------------
+   The grid cells already responded to data-view; the device boxes did not, so
+   the toggle appeared to do nothing. These rules are the missing half.
+   ========================================================================== */
+
+/* single-face views: hide the other face's boxes entirely */
+.rack-page[data-view="front"] .rack-device[data-face="Back"],
+.rack-page[data-view="back"] .rack-device[data-face="Front"] {
+  display: none;
+}
+
+/* both faces: two columns inside the same canvas, one per face, so a back
+   device at U40 sits beside the front device at U40 instead of on top of it */
+.rack-page[data-view="both"] .rack-device[data-face="Front"] {
+  left: 1px;
+  width: calc(50% - 2px);
+}
+
+.rack-page[data-view="both"] .rack-device[data-face="Back"] {
+  left: calc(50% + 1px);
+  width: calc(50% - 2px);
+}
+
+/* the boxes are half as wide in `both`, so trim what cannot fit rather than
+   letting labels collide with the port squares */
+.rack-page[data-view="both"] .rack-device .dev-type,
+.rack-page[data-view="both"] .rack-device .dev-name {
+  min-width: 0;
+}
+.rack-page[data-view="both"] .rack-device .dev-u { display: none; }
+.rack-page[data-view="both"] .rack-device .rack-ports { max-width: 42%; }
+
+/* ------------------------- full-depth blocked slots ------------------------ */
+/* When a device spans the whole depth, the opposite face behind it is not
+   empty — it is unusable. Drawing a plain dashed "empty" slot there invited
+   people to drop something in and then get a refusal. A solid, hatched panel
+   reads as "nothing goes here" at a glance. */
+.rack-cell.is-blocked {
+  position: relative;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      color-mix(in srgb, var(--text-3) 22%, transparent) 0 4px,
+      transparent 4px 9px
+    ),
+    var(--surface-3);
+  border-color: var(--border-strong);
+  cursor: not-allowed;
+}
+
+/* the empty-slot dashes must not appear on a blocked slot */
+.rack-cell.is-blocked::after { content: none; }
+
+/* a slim edge marker so it is obvious which face is doing the blocking */
+.rack-cell.is-blocked::before {
+  content: "";
+  position: absolute;
+  inset: 2px 3px;
+  border: 1px solid color-mix(in srgb, var(--text-3) 40%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .rack-cell.is-blocked {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, .07) 0 4px,
+      transparent 4px 9px
+    ),
+    var(--surface-2);
+}
+
+/* Drop targets refuse visibly when a unit is blocked */
+.rack-cell.is-blocked.drag-over {
+  outline: 2px solid var(--danger);
+  outline-offset: -2px;
+}

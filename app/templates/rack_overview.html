@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Racks · {{ org.name }} · {{ app_name }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/racks.css') }}">
+{% endblock %}
+
+{% macro thumbnail(elev) -%}
+  {# A 42U rack at 1px per unit reads as a barcode; the point is the *shape* of
+     the occupancy, so one thin strip per device is all this needs. #}
+  {% if elev %}
+  {# Split the thumbnail only when there is actually something on the back
+     face; a half-empty strip reads as a bug rather than as "one face". #}
+  {% set has_back = elev.devices | selectattr('face', 'equalto', 'Back') | list %}
+  {% set lane = 44 if has_back else 68 %}
+  {% if has_back %}{% set left_x = 5 %}{% set right_x = 39 %}{% else %}{% set left_x = 5 %}{% set right_x = 5 %}{% endif %}
+  <svg viewBox="0 0 74 168" role="img" aria-label="Elevation thumbnail">
+    <rect x="0.5" y="0.5" width="73" height="167" rx="3"
+          fill="var(--surface-3)" stroke="var(--border-strong)" stroke-width="1"/>
+    {% for d in elev.devices %}
+      {% set top = 2 + (168 - 4) * ((elev.height - (d.unit + d.height - 1)) / elev.height) %}
+      {% set h = (168 - 4) * (d.height / elev.height) %}
+      <rect x="{{ left_x if (d.face or 'Front') == 'Front' else right_x }}"
+            y="{{ '%.1f'|format(top) }}"
+            width="{{ lane }}" height="{{ '%.1f'|format(h - 0.8 if h > 1.6 else 1.6) }}"
+            rx="1" fill="{{ d.colour }}" opacity="{{ '0.95' if (d.face or 'Front') == 'Front' else '0.7' }}"/>
+    {% endfor %}
+  </svg>
+  {% endif %}
+{%- endmacro %}
+
+{% block content %}
+<div class="rack-page">
+
+  <div class="breadcrumb">
+    {% if single_org %}
+    <span>Racks</span>
+    {% else %}
+    <a href="{{ url_for('views.organizations') }}">Organizations</a>
+    <span class="sep">/</span>
+    <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+    <span class="sep">/</span><span>Racks</span>
+    {% endif %}
+  </div>
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <div class="page-title">{{ icon('server') }} Racks</div>
+      <div class="page-sub">
+        Physical elevations, devices and cabling for {{ org.name }} ·
+        {{ overview.totals.racks }} rack{{ '' if overview.totals.racks == 1 else 's' }} ·
+        {{ overview.totals.devices }} device{{ '' if overview.totals.devices == 1 else 's' }} ·
+        {{ overview.totals.links }} cable{{ '' if overview.totals.links == 1 else 's' }}
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-sm" href="{{ url_for('views.collection_list', org_id=org.id, collection='racks') }}">
+        {{ icon('grid') }} Rack records
+      </a>
+      <a class="btn btn-sm btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection='racks') }}">
+        {{ icon('plus') }} New rack
+      </a>
+    </div>
+  </div>
+
+  {% if overview.racks %}
+  <div class="card mb-8">
+    <div class="card-body" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span class="rack-label">Overall utilisation</span>
+      <div class="util-strip" style="flex:1 1 260px">
+        <div class="util-bar {{ 'warn' if overview.totals.percent > 75 }}">
+          <i style="width: {{ overview.totals.percent }}%"></i>
+        </div>
+        <span class="util-label">{{ overview.totals.used }}/{{ overview.totals.units }}U · {{ overview.totals.percent }}%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="rack-overview-grid">
+    {% for row in overview.racks %}
+    <a class="rack-card" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=row.id) }}">
+      <div class="thumb">{{ thumbnail(row.elevation) }}</div>
+      <div class="rack-card-body">
+        <h3>{{ row.name }}</h3>
+        <div class="meta">
+          {{ row.get('location') or 'No location' }}
+          {% if row.get('rack_width') %} · {{ row.rack_width }}{% endif %}
+        </div>
+        <div class="util-strip">
+          <div class="util-bar {{ 'warn' if row.summary.percent > 75 }}">
+            <i style="width: {{ row.summary.percent }}%"></i>
+          </div>
+          <span class="util-label">{{ row.summary.used_units }}/{{ row.summary.height }}U</span>
+        </div>
+        <div class="meta">
+          {{ row.summary.devices }} device{{ '' if row.summary.devices == 1 else 's' }} ·
+          {{ row.summary.links }} cable{{ '' if row.summary.links == 1 else 's' }} ·
+          {{ row.summary.free_units }}U free
+        </div>
+        {% if row.get('status') %}<div><span class="badge outline">{{ row.status }}</span></div>{% endif %}
+        <span class="small" style="margin-top:auto">Open rack view →</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card">
+    <div class="empty">
+      {{ icon('server') }}
+      <h3>No racks yet</h3>
+      <p>A rack record holds the physical layout: which device sits in which U,
+        on which face, and how it is cabled. Create one, then drag devices onto it.</p>
+      <a class="btn btn-primary" href="{{ url_for('views.record_create', org_id=org.id, collection='racks') }}">
+        {{ icon('plus') }} New rack
+      </a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

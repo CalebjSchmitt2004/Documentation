@@ -151,11 +151,15 @@
           {% for a in recent %}
           <li>
             <span class="dot {{ 'danger' if a.action == 'delete' else ('ok' if a.action == 'create' else '') }}"></span>
-            <div>
-              <strong>{{ a.actor }}</strong>
-              {{ a.action }}d
-              <span class="muted">{{ a.collection|replace('_', ' ') }}</span>
-              {% if a.label %}· {{ a.label|trim(46) }}{% endif %}
+            {# one line, ellipsised, with the age pushed to the right: the feed is
+               a glance, not a transcript #}
+            <div class="feed-line">
+              <span class="feed-text">
+                <strong>{{ a.actor }}</strong>
+                {{ a.action }}d
+                <span class="muted">{{ a.collection|replace('_', ' ') }}</span>
+                {% if a.label %}<span class="feed-label">· {{ a.label|trim(38) }}</span>{% endif %}
+              </span>
               <time>{{ a.at|ago }}</time>
             </div>
           </li>
@@ -168,7 +172,7 @@
 
     <div class="card">
       <div class="card-head">{{ icon('lock') }}<h3>Vault</h3><span class="spacer"></span>
-        <a class="btn btn-sm btn-ghost" href="{{ url_for('views.password_vault') }}">Open</a></div>
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('views.passwords_all') }}">Open all</a></div>
       <div class="card-body">
         <div class="meta-grid" style="grid-template-columns:1fr">
           <div class="meta-item"><span class="meta-key">Passwords</span><span class="meta-val">{{ vault_stats.passwords }}</span></div>

@@ -19,13 +19,34 @@ def _bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on", "y"}
 
 
+
+def _version_from_run_py() -> str:
+    """Read APP_VERSION out of run.py without importing it.
+
+    Importing run.py would build the whole app (it creates an instance at module
+    level), which is exactly what config is in the middle of doing. A tiny parse
+    keeps one source of truth without the circular import.
+    """
+    import re
+
+    try:
+        text = (BASE_DIR / "run.py").read_text(encoding="utf-8")
+    except OSError:
+        return "0.0.0"
+    match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.MULTILINE)
+    return match.group(1) if match else "0.0.0"
+
+
 class Config:
     # --- identity ---------------------------------------------------------
     # These are only the *defaults*. The Settings panel writes to
     # data/settings.json, and that always wins over what is set here.
     APP_NAME = os.environ.get("APP_NAME", "Documentation")
     APP_BRAND = os.environ.get("APP_BRAND", "Self-hosted documentation vault")
-    APP_VERSION = "1.0.0"
+    # The release tag is owned by run.py so whoever deploys can bump it in the
+    # file they actually run. This is only the fallback for a bare
+    # ``create_app()`` (tests, a WSGI server, a script) that never loads run.py.
+    APP_VERSION = _version_from_run_py()
 
     # --- auth -------------------------------------------------------------
     # "login"  → a themed sign-in page at /login (default)

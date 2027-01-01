@@ -13,6 +13,11 @@
       {% endfor %}
       {% if coll in ('documents', 'attachments', 'passwords') %}<th>Metadata</th>{% endif %}
       {% if coll == 'configurations' %}<th>Status</th>{% endif %}
+      {# Not a schema column: `table_columns()` describes a record, and
+         "how full is the address plan" is a fact about a *different* record
+         (the subnet). It is added here so the shared partial can render the
+         strip without the networks collection needing a bespoke table. #}
+      {% if coll == 'networks' %}<th>VLAN</th><th>IPAM</th>{% endif %}
       <th class="nowrap">Updated</th>
       <th class="actions"></th>
     </tr>
@@ -56,13 +61,59 @@
         {% elif coll == 'attachments' %}
           <span class="mono">{{ rec.get('size')|size }}</span> · {{ (rec.get('extension') or '')|upper|replace('.', '') or 'file' }}
         {% elif coll == 'passwords' %}
-          {{ 'TOTP' if rec.get('otp_secret') else 'Password' }}
+          {# The password list is the vault: reveal and copy belong here, so there
+             is no second screen that duplicates the same records. #}
+          <span class="flex" style="gap:4px;align-items:center">
+            {% set pid = 'pwd-' ~ rec.id %}
+            <span class="mono" id="{{ pid }}" data-hidden="1"
+                  data-value="{{ rec.get('password') or '' }}">{{ '•' * ([rec.get('password','')|length, 10]|min) if rec.get('password') else '—' }}</span>
+            {% if rec.get('password') %}
+            <button type="button" class="icon-btn reveal-btn" data-reveal="{{ pid }}"
+                    title="Reveal" aria-label="Show or hide {{ rec.get('name') }} password">
+              <span class="ico-eye">{{ icon('eye') }}</span>
+              <span class="ico-eye-off">{{ icon('eye-off') }}</span>
+            </button>
+            <button type="button" class="icon-btn" data-copy="{{ rec.get('password') }}"
+                    title="Copy password" aria-label="Copy {{ rec.get('name') }} password">{{ icon('copy') }}</button>
+            {% endif %}
+            {% if rec.get('otp_secret') %}<span class="badge ok">2FA</span>{% endif %}
+          </span>
         {% endif %}
       </td>
       {% endif %}
 
       {% if coll == 'configurations' %}
       <td><span class="badge {{ 'ok' if (rec.get('status') or 'Active')|lower == 'active' else 'muted' }}">{{ rec.get('status') or 'Active' }}</span></td>
+      {% endif %}
+
+      {% if coll == 'networks' %}
+      {% set summary = (network_summaries or {}).get(rec.id) %}
+      <td class="nowrap">
+        {% if rec.get('vlan_id') not in (None, '') %}
+        {# Same palette as the rack cables, so a VLAN is one colour everywhere. #}
+        <span class="flex" style="gap:6px">
+          <i class="vlan-dot" style="background:{{ (network_vlans or {}).get(rec.id, 'var(--border-strong)') }}"
+             aria-hidden="true"></i>
+          <span class="mono">{{ rec.get('vlan_id') }}</span>
+        </span>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+      <td>
+        {% if summary and summary.subnet %}
+          <div class="util-strip" style="min-width:96px">
+            <span class="util-label">{{ summary.used }}/{{ summary.total }}</span>
+            <span class="util-bar {% if summary.percent >= 90 %}danger{% elif summary.percent >= 75 %}warn{% endif %}"
+                  role="img" aria-label="{{ summary.percent }} percent of {{ summary.total }} addresses used">
+              <i style="width: {{ summary.percent }}%"></i>
+            </span>
+          </div>
+        {% elif summary and summary.ipam_enabled %}
+          <a class="chip-gap" href="{{ url_for('views.record_detail', org_id=rid, collection='networks', rec_id=rec.id) }}#ipam"
+             title="IPAM is on but no subnet exists for this network yet">no subnet</a>
+        {% else %}
+          <span class="muted small" title="Not tracked in IPAM">off</span>
+        {% endif %}
+      </td>
       {% endif %}
 
       <td class="muted small nowrap">{{ rec.get('updated_at')|ago }}</td>

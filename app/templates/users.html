@@ -96,7 +96,7 @@
   <div class="modal wide">
     <form method="post" action="{{ url_for('auth.user_create') }}">
       <div class="modal-head"><h2>New account</h2><span class="spacer"></span>
-        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close" title="Close">{{ icon('x') }}</button></div>
       <div class="modal-body">
         <div class="form-grid">
           <div class="field">
@@ -154,7 +154,7 @@
   <div class="modal wide">
     <form method="post" action="{{ url_for('auth.user_update', username=u.username) }}">
       <div class="modal-head"><h2>Edit {{ u.username }}</h2><span class="spacer"></span>
-        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close" title="Close">{{ icon('x') }}</button></div>
       <div class="modal-body">
         <div class="form-grid">
           <div class="field">

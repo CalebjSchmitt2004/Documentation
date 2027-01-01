@@ -1,261 +1,312 @@
 #!/usr/bin/env python3
-"""Vault maintenance CLI.
+"""Maintenance commands for a Documentation vault.
 
-    python manage.py stats                 # what is in the vault
-    python manage.py reindex               # rebuild data/index.json
-    python manage.py backup [-o FILE]      # tar.gz the whole vault
-    python manage.py restore ARCHIVE [-y]  # restore a backup (asks first)
-    python manage.py verify                # check every file is readable
-    python manage.py prune-trash [--days N]
-    python manage.py export-org ORG_ID [-o FILE]
+Everything here works directly on the data directory, so it runs without the web
+app — useful from cron, from a backup script, or from a shell on a box that is not
+serving at the moment.
 
-Everything talks to ``app.storage.Store``, so a backup is just the files.
+    python manage.py stats
+    python manage.py verify
+    python manage.py reindex
+    python manage.py backup -o vault.tar.gz
+    python manage.py restore vault.tar.gz
+    python manage.py prune-trash --days 30
+    python manage.py export-org northwind-traders -o northwind.json
+
+The data directory is ``DOCS_DATA_DIR`` if set, otherwise ``./data``.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
-import os
 import shutil
 import sys
 import tarfile
-import tempfile
+from datetime import timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.storage import ORG_COLLECTIONS, Store, read_json
-from app.utils import human_size, iso, utcnow
-
-
-def data_dir(explicit: str | None) -> Path:
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    return Path(os.environ.get("DOCS_DATA_DIR", ROOT / "data")).resolve()
+from app.config import Config  # noqa: E402
+from app.storage import (  # noqa: E402
+    ORG_COLLECTIONS,
+    Store,
+    _is_sidecar,
+    read_json,
+)
+from app.utils import human_size, utcnow  # noqa: E402
 
 
-# ---------------------------------------------------------------------------
-# commands
-# ---------------------------------------------------------------------------
-def cmd_stats(store: Store) -> int:
-    orgs = store.list_orgs()
-    print(f"data dir : {store.root}")
-    print(f"size     : {human_size(dir_size(store.root))}")
-    print(f"orgs     : {len(orgs)}")
-    totals: dict[str, int] = {}
-    for org in orgs:
-        print(f"  - {org.get('name')} ({org['id']})")
-        for coll in ORG_COLLECTIONS:
-            n = len(store.list_records(org["id"], coll))
-            totals[coll] = totals.get(coll, 0) + n
-    print("records:")
-    for coll in ORG_COLLECTIONS:
-        count = totals.get(coll, 0)
-        suffix = ""
-        if coll == "documents":
-            bodies = sum(
-                1 for org in orgs for _ in store.coll_dir(org["id"], "documents").glob("*.md")
-            )
-            suffix = f"  ({bodies} .md bodies)"
-        if coll == "attachments":
-            files = sum(
-                1
-                for org in orgs
-                for _ in (store.coll_dir(org["id"], "attachments") / "files").glob("*")
-            )
-            suffix = f"  ({files} files on disk)"
-        print(f"  {coll:<18} {count:>5}{suffix}")
-    print(f"flexible asset types: {len(store.list_fatypes())}")
-    print(f"activity events     : {len(store.activity(limit=100000))}")
-    return 0
-
-
-def cmd_reindex(store: Store) -> int:
-    payload = store.build_index()
-    print(f"indexed {payload['count']} records across {payload['organizations']} organizations")
-    print(f"written to {store.root / 'index.json'}")
-    return 0
-
-
-def cmd_backup(store: Store, out: str | None) -> int:
-    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
-    target = Path(out).expanduser() if out else ROOT / f"backup-{stamp}.tar.gz"
-    with tarfile.open(target, "w:gz") as tar:
-        tar.add(store.root, arcname="data")
-    print(f"backup written to {target} ({human_size(target.stat().st_size)})")
-    print("restore with: python manage.py restore " + str(target))
-    return 0
-
-
-def cmd_restore(store: Store, archive: str, assume_yes: bool) -> int:
-    src = Path(archive).expanduser().resolve()
-    if not src.exists():
-        print(f"archive not found: {src}")
-        return 1
-    if not assume_yes:
-        answer = input(f"Replace ALL data in {store.root} from {src}? [y/N] ")
-        if answer.strip().lower() not in {"y", "yes"}:
-            print("aborted")
-            return 1
-    staging = Path(tempfile.mkdtemp(prefix="itglue-restore-"))
-    with tarfile.open(src, "r:gz") as tar:
-        tar.extractall(staging, filter="data")
-    extracted = staging / "data"
-    if not extracted.exists():
-        print("archive does not contain a data/ directory")
-        return 1
-
-    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
-    if store.root.exists():
-        safety = store.root.with_name(f"data-before-restore-{stamp}")
-        shutil.move(str(store.root), str(safety))
-        print(f"previous data kept at {safety}")
-    shutil.copytree(extracted, store.root)
-    shutil.rmtree(staging, ignore_errors=True)
+def open_store(args) -> Store:
+    root = Path(args.data or Config.DATA_DIR).resolve()
+    if not root.exists():
+        sys.exit(f"No data directory at {root}. Nothing to do.")
+    store = Store(root)
     store.bootstrap()
-    payload = store.build_index()
-    print(f"restored {payload['count']} records — index rebuilt")
+    return store
+
+
+# ---------------------------------------------------------------------------
+# stats
+# ---------------------------------------------------------------------------
+def cmd_stats(args) -> int:
+    store = open_store(args)
+    orgs = store.list_orgs()
+
+    print(f"Data directory {store.root}")
+    print(f"Organizations  {len(orgs)}\n")
+
+    total_bytes = 0
+    for path in store.root.rglob("*"):
+        if path.is_file():
+            total_bytes += path.stat().st_size
+
+    header = f"{'':26s}" + "".join(f"{o.get('name', o['id'])[:12]:>14s}" for o in orgs)
+    print(header)
+    for collection in ORG_COLLECTIONS:
+        counts = [len(store.list_records(org["id"], collection)) for org in orgs]
+        if not any(counts):
+            continue
+        row = f"  {collection:24s}" + "".join(f"{n:>14d}" for n in counts)
+        print(row)
+
+    print()
+    print(f"  {'index entries':24s}{store.index(force=True)['count']:>14d}")
+    print(f"  {'activity events':24s}{len(store.activity(limit=10**9)):>14d}")
+    print(f"  {'flexible asset types':24s}{len(store.list_fatypes()):>14d}")
+    print(f"\nDisk used      {human_size(total_bytes)}")
+
+    bodies = sum(
+        len(store.read_doc_body(org["id"], doc["id"]))
+        for org in orgs
+        for doc in store.list_records(org["id"], "documents")
+    )
+    files = sum(len(store.list_records(org["id"], "attachments")) for org in orgs)
+    print(f"Document text  {bodies:,} chars")
+    print(f"Stored files   {files}")
     return 0
 
 
-def cmd_verify(store: Store) -> int:
+# ---------------------------------------------------------------------------
+# verify
+# ---------------------------------------------------------------------------
+def cmd_verify(args) -> int:
+    store = open_store(args)
     problems: list[str] = []
     checked = 0
+
     for org in store.list_orgs():
         org_id = org["id"]
-        for coll in ORG_COLLECTIONS:
-            for path in store.coll_dir(org_id, coll).glob("*.json"):
+        for collection in ORG_COLLECTIONS:
+            folder = store.coll_dir(org_id, collection)
+            if not folder.exists():
+                continue
+            for path in folder.glob("*.json"):
+                # Rack device/link and IPAM host files sit beside the records they
+                # belong to but are not records themselves.
+                if _is_sidecar(path.name):
+                    continue
                 checked += 1
                 data = read_json(path)
                 if not isinstance(data, dict):
-                    problems.append(f"unreadable JSON: {path}")
+                    problems.append(f"{org_id}/{collection}/{path.name}: not a JSON object")
                     continue
-                if "id" not in data:
-                    problems.append(f"missing id: {path}")
-            if coll == "documents":
-                for path in store.coll_dir(org_id, "documents").glob("*.md"):
-                    checked += 1
-                    try:
-                        path.read_text(encoding="utf-8")
-                    except (OSError, UnicodeDecodeError) as exc:
-                        problems.append(f"unreadable markdown: {path} ({exc})")
-            if coll == "attachments":
-                for rec in store.list_records(org_id, "attachments"):
-                    checked += 1
-                    if not store.attachment_file_path(org_id, rec):
+                if data.get("id") != path.stem:
+                    problems.append(
+                        f"{org_id}/{collection}/{path.name}: id is {data.get('id')!r}"
+                    )
+                if collection == "documents":
+                    body = folder / f"{path.stem}.md"
+                    if not body.exists():
+                        problems.append(f"{org_id}/documents/{path.stem}: no .md body")
+                if collection == "attachments":
+                    if not store.attachment_file_path(org_id, data):
                         problems.append(
-                            f"missing bytes for attachment {org_id}/{rec['id']} "
-                            f"({rec.get('filename')})"
+                            f"{org_id}/attachments/{path.stem}: payload missing on disk"
                         )
-    print(f"checked {checked} files")
+        for doc in store.list_records(org_id, "documents"):
+            if not store.record_path(org_id, "documents", doc["id"]).exists():
+                problems.append(f"{org_id}/documents/{doc['id']}: body without metadata")
+
+    print(f"Checked {checked} record files across {len(store.list_orgs())} organization(s).")
     if problems:
-        print(f"{len(problems)} problem(s):")
-        for p in problems[:50]:
-            print("  " + p)
+        print(f"\n{len(problems)} problem(s):", file=sys.stderr)
+        for problem in problems[:40]:
+            print(f"  {problem}", file=sys.stderr)
+        if len(problems) > 40:
+            print(f"  … and {len(problems) - 40} more", file=sys.stderr)
         return 1
-    print("everything readable — no missing files")
+    print("Everything readable and internally consistent.")
     return 0
 
 
-def cmd_prune_trash(store: Store, days: int | None) -> int:
+# ---------------------------------------------------------------------------
+# reindex
+# ---------------------------------------------------------------------------
+def cmd_reindex(args) -> int:
+    store = open_store(args)
+    index = store.build_index()
+    print(f"Indexed {index['count']} entries across {index['organizations']} organization(s).")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# backup / restore
+# ---------------------------------------------------------------------------
+def cmd_backup(args) -> int:
+    store = open_store(args)
+    target = Path(args.output).resolve()
+    if target.exists() and not args.force:
+        sys.exit(f"{target} exists. Pass --force to overwrite.")
+
+    with tarfile.open(target, "w:gz") as archive:
+        archive.add(store.root, arcname="data")
+    size = human_size(target.stat().st_size)
+    print(f"Wrote {target} ({size})")
+    return 0
+
+
+def cmd_restore(args) -> int:
+    source = Path(args.archive).resolve()
+    if not source.exists():
+        sys.exit(f"No such archive: {source}")
+    root = Path(args.data or Config.DATA_DIR).resolve()
+
+    # Never destroy what is there: move it aside with a timestamp so a bad
+    # restore is one `mv` away from being undone.
+    if root.exists() and any(root.iterdir()):
+        aside = root.with_name(f"{root.name}.before-restore-{utcnow().strftime('%Y%m%d%H%M%S')}")
+        shutil.move(str(root), str(aside))
+        print(f"Existing data moved aside to {aside}")
+    root.mkdir(parents=True, exist_ok=True)
+
+    # Archives made by `backup` wrap everything in a top-level ``data/``. Extract
+    # to a staging directory, then move whichever layout we actually got into
+    # place — so restoring into /srv/vault does not produce /srv/vault/data/data.
+    staging = root.parent / f".restore-{utcnow().strftime('%Y%m%d%H%M%S')}"
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(source, "r:gz") as archive:
+            for member in archive.getmembers():
+                # refuse absolute paths and traversal out of the extraction root
+                if member.name.startswith("/") or ".." in Path(member.name).parts:
+                    sys.exit(f"Refusing to extract unsafe path: {member.name}")
+            archive.extractall(path=staging, filter="data")
+
+        inner = staging / "data"
+        payload = inner if inner.is_dir() else staging
+        for child in payload.iterdir():
+            destination = root / child.name
+            if destination.exists():
+                if destination.is_dir():
+                    shutil.rmtree(destination)
+                else:
+                    destination.unlink()
+            shutil.move(str(child), str(destination))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    orgs = len(Store(root).list_orgs())
+    print(f"Restored into {root} ({orgs} organization(s))")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# prune-trash
+# ---------------------------------------------------------------------------
+def cmd_prune_trash(args) -> int:
+    store = open_store(args)
     trash = store.root / "trash"
     if not trash.exists():
-        print("trash is empty")
-        return 0
-    entries = sorted(p for p in trash.iterdir() if p.is_dir())
-    if days is None:
-        print(f"{len(entries)} item(s) in trash: {trash}")
-        for p in entries:
-            print("  " + p.name)
-        print("re-run with --days N to delete items older than N days")
+        print("No trash directory.")
         return 0
 
-    cutoff = utcnow().timestamp() - days * 86400
+    cutoff = utcnow() - timedelta(days=args.days)
     removed = 0
-    for p in entries:
-        if p.stat().st_mtime < cutoff:
-            shutil.rmtree(p, ignore_errors=True)
+    kept = 0
+    for entry in sorted(trash.iterdir()):
+        if not entry.is_dir():
+            continue
+        # trash folders are named <stamp>-<collection>-<id>; the stamp is the
+        # deletion time, so an unparseable name is left alone rather than guessed
+        stamp = entry.name.split("-", 1)[0]
+        try:
+            when = utcnow().strptime(stamp, "%Y%m%d%H%M%S")
+        except ValueError:
+            kept += 1
+            continue
+        if when.replace(tzinfo=cutoff.tzinfo) < cutoff:
+            shutil.rmtree(entry)
             removed += 1
-    print(f"removed {removed} trash item(s) older than {days} days")
+        else:
+            kept += 1
+
+    print(f"Removed {removed} trash item(s) older than {args.days} days; kept {kept}.")
     return 0
 
 
-def cmd_export_org(store: Store, org_id: str, out: str | None) -> int:
+# ---------------------------------------------------------------------------
+# export-org
+# ---------------------------------------------------------------------------
+def cmd_export_org(args) -> int:
+    store = open_store(args)
     try:
-        org = store.get_org(org_id)
+        org = store.get_org(args.org_id)
     except Exception:
-        print(f"organization not found: {org_id}")
-        return 1
-    bundle = {"organization": org, "exported_at": iso(), "collections": {}}
-    for coll in ORG_COLLECTIONS:
-        recs = store.list_records(org_id, coll)
-        if coll == "documents":
-            for rec in recs:
-                rec["body_markdown"] = store.read_doc_body(org_id, rec["id"])
-        bundle["collections"][coll] = recs
-    target = Path(out).expanduser() if out else ROOT / f"{org_id}-export.json"
-    target.write_text(
-        json.dumps(bundle, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
-    )
-    print(f"exported {org.get('name')} to {target} ({human_size(target.stat().st_size)})")
+        sys.exit(f"No such organization: {args.org_id}")
+
+    payload: dict = {"organization": org, "collections": {}}
+    for collection in ORG_COLLECTIONS:
+        records = store.list_records(org["id"], collection)
+        if collection == "documents":
+            for record in records:
+                record["_body"] = store.read_doc_body(org["id"], record["id"])
+        payload["collections"][collection] = records
+
+    target = Path(args.output)
+    if target.suffix == ".json":
+        target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    else:
+        target.write_bytes(json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
+
+    total = sum(len(v) for v in payload["collections"].values())
+    print(f"Exported {org.get('name') or org['id']}: {total} records to {target}")
     return 0
 
 
-def dir_size(path: Path) -> int:
-    total = 0
-    for p in path.rglob("*"):
-        if p.is_file():
-            with contextlib.suppress(OSError):
-                total += p.stat().st_size
-    return total
+# ---------------------------------------------------------------------------
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Maintenance commands for a Documentation vault")
+    parser.add_argument("--data", default=None, help="data directory (default DOCS_DATA_DIR or ./data)")
+    sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("stats", help="counts, disk use and tallies").set_defaults(func=cmd_stats)
+    sub.add_parser("verify", help="check every JSON, Markdown and file is readable").set_defaults(
+        func=cmd_verify
+    )
+    sub.add_parser("reindex", help="regenerate data/index.json").set_defaults(func=cmd_reindex)
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Documentation vault maintenance")
-    ap.add_argument("--data", help="data directory (default $DOCS_DATA_DIR or ./data)")
-    sub = ap.add_subparsers(dest="command", required=True)
+    backup = sub.add_parser("backup", help="archive the data directory")
+    backup.add_argument("-o", "--output", default="documentation-backup.tar.gz")
+    backup.add_argument("-f", "--force", action="store_true")
+    backup.set_defaults(func=cmd_backup)
 
-    sub.add_parser("stats")
-    sub.add_parser("reindex")
-    sub.add_parser("verify")
+    restore = sub.add_parser("restore", help="restore from an archive")
+    restore.add_argument("archive")
+    restore.set_defaults(func=cmd_restore)
 
-    b = sub.add_parser("backup")
-    b.add_argument("-o", "--output")
+    prune = sub.add_parser("prune-trash", help="delete trash older than N days")
+    prune.add_argument("--days", type=int, default=30)
+    prune.set_defaults(func=cmd_prune_trash)
 
-    r = sub.add_parser("restore")
-    r.add_argument("archive")
-    r.add_argument("-y", "--yes", action="store_true")
+    export = sub.add_parser("export-org", help="one organization as JSON")
+    export.add_argument("org_id")
+    export.add_argument("-o", "--output", default="organization.json")
+    export.set_defaults(func=cmd_export_org)
 
-    t = sub.add_parser("prune-trash")
-    t.add_argument("--days", type=int)
-
-    e = sub.add_parser("export-org")
-    e.add_argument("org_id")
-    e.add_argument("-o", "--output")
-
-    args = ap.parse_args()
-    store = Store(data_dir(args.data))
-    store.bootstrap()
-
-    if args.command == "stats":
-        return cmd_stats(store)
-    if args.command == "reindex":
-        return cmd_reindex(store)
-    if args.command == "backup":
-        return cmd_backup(store, args.output)
-    if args.command == "restore":
-        return cmd_restore(store, args.archive, args.yes)
-    if args.command == "verify":
-        return cmd_verify(store)
-    if args.command == "prune-trash":
-        return cmd_prune_trash(store, args.days)
-    if args.command == "export-org":
-        return cmd_export_org(store, args.org_id, args.output)
-    return 1
+    args = parser.parse_args(argv)
+    return args.func(args)
 
 
 if __name__ == "__main__":

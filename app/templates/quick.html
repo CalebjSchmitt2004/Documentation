@@ -30,7 +30,7 @@
       {% for coll in record_collections %}
       {% set m = collections[coll] %}
       <a class="org-card create-tile" href="#" data-coll="{{ coll }}" style="align-items:flex-start">
-        <span class="org-badge" style="background:linear-gradient(135deg,var(--navy-700),var(--blue-600))">{{ icon(m.icon) }}</span>
+        <span class="org-badge on-accent" style="background:linear-gradient(135deg,var(--navy-700),var(--blue-600))">{{ icon(m.icon) }}</span>
         <div style="min-width:0">
           <h3>{{ m.singular }}</h3>
           <div class="meta">{{ m.blurb }}</div>
@@ -49,7 +49,7 @@
     <div class="grid-3">
       {% for t in fatypes %}
       <a class="org-card create-tile" href="#" data-coll="flexible_assets" data-type="{{ t.id }}" style="align-items:flex-start">
-        <span class="org-badge" style="background:linear-gradient(135deg,var(--orange-500),#c96f10)">{{ icon('layers') }}</span>
+        <span class="org-badge on-accent-alt" style="background:linear-gradient(135deg,var(--orange-500),#c96f10)">{{ icon('layers') }}</span>
         <div style="min-width:0">
           <h3>{{ t.name }}</h3>
           <div class="meta">{{ t.description or (t.fields|length ~ ' fields') }}</div>

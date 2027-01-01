@@ -50,6 +50,7 @@ API_COLLECTIONS = {
     "documents": "documents",
     "attachments": "attachments",
     "networks": "networks",
+    "racks": "racks",
     "vendors": "vendors",
     "websites": "websites",
     "checklists": "checklists",
@@ -592,5 +593,111 @@ def api_schema():
                 "activity": "data/activity.jsonl",
                 "index": "data/index.json",
             },
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Racks, as an agent needs them
+# ---------------------------------------------------------------------------
+@bp.get("/racks/<org_id>/<rack_id>")
+def api_rack(org_id: str, rack_id: str):
+    """A rack's elevation exactly as the editor computes it.
+
+    Returned whole — devices, ports, resolved cables, the VLAN legend — because
+    an agent reading a rack wants one document, not four round trips.
+    """
+    from .racks import Racks
+    from .storage import NotFound
+
+    racks = Racks(store())
+    try:
+        elevation = racks.elevation(org_id, rack_id)
+    except NotFound:
+        return error(404, f"Rack {rack_id} not found")
+    return jsonify(
+        {
+            "data": {
+                "rack": elevation["rack"],
+                "height": elevation["height"],
+                "used_units": elevation["used_units"],
+                "devices": [
+                    {
+                        "id": d.get("id"),
+                        "label": d.get("label"),
+                        "device_type": d.get("device_type"),
+                        "unit": d.get("unit"),
+                        "height": d.get("height"),
+                        "face": d.get("face"),
+                        "full_depth": d.get("full_depth"),
+                        "configuration_id": d.get("configuration_id"),
+                        "ports": d.get("ports", []),
+                        "children": d.get("children", []),
+                    }
+                    for d in elevation["devices"]
+                ],
+                "links": [
+                    {
+                        "id": link.get("id"),
+                        "from": link.get("from_label"),
+                        "from_port": link.get("from_port"),
+                        "to": link.get("to_label"),
+                        "to_port": link.get("to_port"),
+                        "vlan_id": link.get("vlan_id"),
+                        "network_name": link.get("network_name"),
+                        "kind": link.get("kind"),
+                        "colour": link.get("colour"),
+                    }
+                    for link in elevation["links"]
+                ],
+                "vlans": elevation["vlans"],
+            }
+        }
+    )
+
+
+@bp.get("/racks/<org_id>")
+def api_racks(org_id: str):
+    from .racks import Racks
+
+    overview = Racks(store()).org_overview(org_id)
+    return jsonify({"data": overview["racks"], "totals": overview["totals"]})
+
+
+# ---------------------------------------------------------------------------
+# Networks and their IPAM state, joined
+# ---------------------------------------------------------------------------
+@bp.get("/networks/<org_id>/<net_id>/ipam")
+def api_network_ipam(org_id: str, net_id: str):
+    """The IPAM side of one network: subnet, statistics and its devices."""
+    from .netsync import network_devices, network_summary
+    from .storage import NotFound
+
+    st = store()
+    try:
+        network = st.get_record(org_id, "networks", net_id)
+    except NotFound:
+        return error(404, f"Network {net_id} not found")
+    summary = network_summary(st, org_id, network)
+    return jsonify(
+        {
+            "data": {
+                "network": network,
+                "ipam_enabled": summary["ipam_enabled"],
+                "subnet": summary["subnet"],
+                "stats": summary["stats"],
+                "devices": [
+                    {
+                        "id": d["id"],
+                        "name": d.get("name"),
+                        "configuration_type": d.get("configuration_type"),
+                        "primary_ip": d.get("primary_ip"),
+                        "mac_address": d.get("mac_address"),
+                        "vlan_id": d.get("vlan_id"),
+                        "rack_id": d.get("rack_id"),
+                    }
+                    for d in network_devices(st, org_id, network)
+                ],
+            }
         }
     )

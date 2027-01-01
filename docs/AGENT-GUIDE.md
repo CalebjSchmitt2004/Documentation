@@ -221,6 +221,107 @@ Address statuses: `free`, `device`, `vm`, `container`, `reserved`, `gateway`,
 
 ---
 
+## Networks and their IPAM subnet are the same fact
+
+A Network record and an IPAM subnet are two views of one thing, joined by
+`network.subnet_id <-> subnet.id`. Never create one without the other by hand —
+`app/netsync.py` keeps them in step, and `resync_org()` re-derives every link.
+
+The join is by **CIDR** on the network side and by **address** on the
+configuration side:
+
+```bash
+# a network, its subnet, utilisation and every device on it — one call
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
+  "$DOCS_URL/api/v1/networks/northwind-traders/net_northwind_hq_lan/ipam" | jq
+
+# what you get back
+#   .data.ipam_enabled          true/false
+#   .data.subnet               the IPAM subnet record (network, vlan, gateway…)
+#   .data.stats                {total, used, free, percent, counts}
+#   .data.devices[]            configurations whose primary_ip is inside the CIDR
+```
+
+A configuration inside a network's CIDR carries `network_id`, `network_name`
+and `vlan_id`; the IPAM host row carries `configuration_id`. To link a device by
+hand, write it in **both** places or just set `primary_ip` and call
+`POST /settings/networks/resync`.
+
+## Racks
+
+A rack is a normal record in the `racks` collection (name, `u_height`,
+location, power notes). Its contents are two sidecar documents:
+
+```
+racks/<id>.devices.json   placed devices: unit, height, face, ports, children
+racks/<id>.links.json     cables: from/to device+port, vlan_id, media
+```
+
+`list_records` skips these — they are not records, and treating them as such is
+how you get phantom racks.
+
+```bash
+# every rack with utilisation
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" "$DOCS_URL/api/v1/racks/northwind-traders" | jq
+
+# one rack, whole: devices with ports, resolved cables, VLAN legend
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" \
+  "$DOCS_URL/api/v1/racks/northwind-traders/rck_20260101090000_ab12cd" | jq '.data.devices[] | {label, unit, height}'
+```
+
+Placement rules worth knowing before you edit `devices.json`:
+
+- `unit` is the **bottom** U of the device; U1 is the floor of the rack.
+- `unit + height - 1` must not exceed the rack's `u_height`.
+- Two devices may share a U only on **opposite `face`** values, and only if
+  neither has `full_depth: true`.
+- `children` are VMs / containers / services on a host: `{id, label, kind, ip,
+  configuration_id}`. They do not occupy rack units.
+
+Cable colours are derived, never stored: `racks.vlan_colour(vlan_id)` maps a VLAN
+to a stable hex, so the same VLAN is the same colour on every rack.
+
+**Ports are a device property, not free text.** `ports` is `[{id, name, kind}]`.
+A device gets the stock set for its type when it is mounted, sized from its linked
+configuration's `port_count` if one is set. `ports_inherit: true` means the count
+follows the configuration; leave it false and the device keeps its own.
+
+Shrinking a port list is refused when a cable occupies a port that would vanish —
+the request names the ports in use. Disconnect them first, then shrink.
+
+### What a rack edit writes back
+
+The rack is authoritative; the configuration carries a derived copy. After any rack
+edit, `app/rack_links.py` stamps these on the configuration:
+
+| Field | Meaning |
+|---|---|
+| `rack_id`, `rack_unit`, `rack_face`, `rack_height`, `rack_label` | where the device sits |
+| `rack_host_device`, `rack_host_label` | set when the configuration is a *guest* on another device |
+| `rack_cables` | how many cables touch it |
+| `vlan_ids` | distinct VLANs across those cables, sorted |
+
+Read them; do not write them. If they are stale (an import, a hand-edited rack
+file), repair them with `POST /settings/networks/resync`, which also re-derives
+every network and IPAM link.
+
+### Checklist steps over the API
+
+A checklist's `steps` is `[{label, done}]`. Ticking one step without rewriting the
+list:
+
+```bash
+curl -s -u "$DOCS_USER:$DOCS_PASSWORD" -X POST \
+  -d 'index=0&done=1' \
+  "$DOCS_URL/o/northwind-traders/checklists/chk_new_starter_day_one_it_checklist/step"
+```
+
+It returns `{ok, done, completed, total, percent}`. An out-of-range index is a
+clean `404`, not a crash. The change goes through the normal update path, so it
+appears in the record's revisions.
+
+---
+
 ## Related items
 
 `related_ids` is a list of `"<collection>:<id>"` strings, for example
@@ -239,6 +340,30 @@ the link from both sides, so when writing you only need to set one direction.
 4. **Verify when you are done.** `python manage.py verify` checks that every
    JSON, `.md` and attachment is readable and that no metadata points at a
    missing file.
+
+---
+
+## Theme tokens: fills versus text
+
+`appearance.palette` in `settings.json` holds six seed colours per mode, and
+`/static/instance/palette.css` expands them. Two things surprise people writing
+CSS against it:
+
+* **`--blue-600` and `--orange-500` are fills, not text colours.** They are what
+  paints a button, a switch track or a dot. A preset may deliberately use a
+  bright fill (the dark-mode accents are reused in light mode, so a primary
+  button looks the same in both themes).
+* **Use `--accent-text` when the accent *is* the text** — links, active tabs,
+  active facets. It is the same hue pushed dark enough (or light enough, in dark
+  mode) to clear WCAG AA on a card. A light teal is a fine button and a 1.9:1
+  link, so the two cannot share one value.
+* **Button labels use `--text-inv` / `--alt-text-inv`**, which are chosen by
+  measured contrast, not a luminance threshold. On a pale accent that is black;
+  on a deep one it is white. Never hardcode `#fff` on an accent fill.
+
+Related tokens: `--accent-hover` / `--accent-alt-hover` (derived to be visibly
+different from the fill), `--accent-rgb` / `--accent-alt-rgb` (for `rgba()`),
+`--sidebar-text`, `--text-2`, `--text-3`.
 
 ---
 

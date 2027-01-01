@@ -1,0 +1,1005 @@
+/* ==========================================================================
+   Documentation — shared primitives added for networks, link picker & racks
+   Loaded after app.css so it can rely on every token defined there.
+   ========================================================================== */
+
+/* ------------------------------- switches -------------------------------- */
+/* A real switch, not a checkbox: `role="switch"` on the input, the track and
+   thumb are decoration, and the whole thing is one keyboard-reachable target. */
+.switch-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  min-height: 28px;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.switch-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  transition: background .16s ease, border-color .16s ease;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform .16s ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+}
+
+/* The knob's job is to be visible *against the track*, so it takes the label
+   colour that suits the fill rather than the surface colour. A white knob on a
+   bright accent (#2dd4bf) is only 1.9:1 and reads as an empty pill. */
+.switch input:checked + .switch-track .switch-thumb,
+.module-toggle input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+  background: var(--text-inv);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent-text, var(--blue-500));
+  outline-offset: 2px;
+}
+
+.switch-label {
+  font-size: var(--fs);
+  color: var(--text);
+}
+
+.switch-row .hint { margin: 0 0 0 48px; }
+
+/* --------------------------- link chips / tokens -------------------------- */
+/* A resolved cross-record link, used anywhere a relation is shown. */
+.link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.link-chip:hover {
+  border-color: var(--blue-600);
+  background: var(--blue-100);
+  text-decoration: none;
+}
+
+.link-chip svg.ico {
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+}
+
+.link-chip .link-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.link-chip .link-chip-dim {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.link-chip.is-inbound {
+  background: var(--surface);
+  border-style: dashed;
+}
+
+.link-chip.is-removable { padding-right: 3px; }
+
+.link-chip .link-chip-x {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-chip .link-chip-x:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.link-chip .link-chip-x svg.ico { width: 11px; height: 11px; color: currentColor; }
+
+.link-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.link-tokens:empty::after {
+  content: "Nothing linked yet";
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* ------------------------------ field states ----------------------------- */
+.field-link {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: 8px 10px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+}
+
+.field-link-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.field-link-value a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-link-value a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------- utilisation strips -------------------------- */
+/* The bar itself lives here rather than inside ipam_dashboard.html's <style>,
+   because the networks table and the network detail panel need the same bar and
+   three copies of a gradient is how two of them end up a pixel different. */
+.util-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+  border: 0;
+}
+
+.util-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--blue-600);
+  transition: width .2s ease;
+}
+
+.util-bar.warn > i { background: var(--warn); }
+.util-bar.danger > i { background: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .util-bar > i { transition: none; }
+}
+
+.util-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.util-strip .util-bar { flex: 1 1 auto; min-width: 40px; }
+
+.util-strip .util-label {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------------------------------- dots --------------------------------- */
+.vlan-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  display: inline-block;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+}
+
+/* ------------------------------- empty states ---------------------------- */
+.hint-inline {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* ------------------------------ screen readers ---------------------------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ----------------------------- network / IPAM ---------------------------- */
+/* The Network ↔ IPAM panel on a network's detail page, and the Network card on
+   a configuration. Both are "one relation, stated plainly": a heading, the facts
+   in a small grid, then the actions. No nested cards. */
+.net-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.net-panel-head .net-name {
+  /* one step above body text; the design has no --fs-lg token */
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.net-panel-head .net-name:hover { color: var(--accent-text, var(--blue-600)); }
+
+.net-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 18px;
+  margin: 12px 0 0;
+}
+
+.net-facts .net-fact { min-width: 0; }
+
+.net-facts .net-fact dt {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-3);
+  margin: 0 0 2px;
+}
+
+.net-facts .net-fact dd {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.net-facts .net-fact dd.mono { font-family: var(--mono); }
+
+.net-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.net-actions form { margin: 0; }
+
+.vlan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* A documentation gap: a chip that reads as a nudge, not an error.
+   These are *links*, not badges, so the label uses --text. --warn on --warn-bg
+   only reaches ~3.9:1 in light and ~3.4:1 in dark, which is under the 4.5:1
+   needed for 11.5px text; the status colour stays on the icon and the border,
+   where it reads as a signal without carrying the words. */
+.chip-gap,
+.chip-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  border: 1px solid transparent;
+  /* A pill that wraps to two lines stops reading as a pill. These sit in a card
+     head next to a title, so they must stay on one line and let the title shrink
+     instead. */
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip-gap { background: var(--warn-bg); }
+.chip-gap svg.ico { color: var(--warn); }
+.chip-gap:hover { text-decoration: none; border-color: var(--warn); }
+
+.chip-doc { background: var(--ok-bg); }
+.chip-doc svg.ico { color: var(--ok); }
+.chip-doc:hover { text-decoration: none; border-color: var(--ok); }
+
+.gap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gap-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+
+.gap-list li .gap-org {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Link picker — the searchable replacement for a multi-select
+   ========================================================================== */
+
+.lp { width: min(760px, 94vw); }
+
+.lp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-2);
+  background: var(--surface-2);
+}
+
+.lp-search svg.ico { width: 15px; height: 15px; color: var(--text-3); flex: 0 0 15px; }
+
+.lp-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0 10px;
+  font-size: var(--fs);
+}
+
+.lp {
+  width: min(760px, 94vw);
+  /* The dialog is a flex column with a max-height; the body must be the only
+     thing that grows, so give it an explicit height budget instead of relying
+     on content sizing (which is what let a long list overrun the modal). */
+}
+
+.lp-body {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: min(52vh, 420px);
+  flex: 0 1 420px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 620px) {
+  .lp-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: min(58vh, 420px);
+  }
+  .lp-filters {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-2);
+    padding: 6px;
+    gap: 4px;
+  }
+  .lp-filters .lp-filter { white-space: nowrap; }
+}
+
+.lp-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 6px;
+  border-right: 1px solid var(--border-2);
+  background: var(--surface-2);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.lp-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  line-height: 1.4;
+  min-height: 26px;
+  flex: 0 0 auto;
+}
+.lp-filter:hover { background: var(--surface-3); color: var(--text); }
+.lp-filter[aria-pressed="true"] {
+  background: var(--blue-100);
+  color: var(--accent-text, var(--blue-600));
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--blue-600) 30%, transparent);
+}
+.lp-filter .n {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-results {
+  overflow-y: auto;
+  min-height: 0;          /* let it scroll instead of stretching the dialog */
+  padding: 6px;
+}
+
+.lp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font-family: inherit;
+  font-size: var(--fs);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  line-height: 1.35;
+  min-height: 34px;
+}
+.lp-row:hover { background: var(--surface-2); }
+.lp-row.is-active {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+.lp-row.is-on {
+  background: var(--blue-100);
+  border-color: color-mix(in srgb, var(--blue-600) 34%, transparent);
+}
+.lp-row:focus-visible {
+  outline: 2px solid var(--accent-text, var(--blue-500));
+  outline-offset: -2px;
+}
+
+.lp-tick {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--accent-text, var(--blue-600));
+}
+.lp-row.is-on .lp-tick {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+  color: var(--text-inv);
+}
+.lp-tick svg.ico { width: 11px; height: 11px; }
+
+.lp-row > svg.ico {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: var(--text-3);
+}
+
+.lp-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.lp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-kind {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-row.is-on .lp-kind { background: var(--surface); }
+
+.lp-empty {
+  padding: 26px 16px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.9;
+}
+
+.lp-none {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  margin: 0;
+}
+
+/* the chip list a picker writes into */
+.link-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-height: 26px;
+  margin-bottom: 8px;
+}
+
+.link-tokens:empty::after {
+  content: "Nothing linked yet";
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* ==========================================================================
+   Modules — which sections exist in this vault
+   ========================================================================== */
+
+.module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  gap: 8px;
+}
+
+.module-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.module-toggle:hover { border-color: var(--border-strong); background: var(--surface-3); }
+
+.module-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.module-toggle input:checked + .switch-track {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+}
+.module-toggle input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent-text, var(--blue-500));
+  outline-offset: 2px;
+}
+
+/* the switch chrome is shared with .switch, but this row owns its own layout */
+.module-toggle .switch-track { margin-top: 1px; }
+
+.module-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.module-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs);
+  font-weight: 600;
+  color: var(--text);
+}
+.module-name svg.ico { width: 13px; height: 13px; color: var(--text-3); flex: 0 0 13px; }
+
+.module-blurb {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.module-note {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--warn);
+  margin-top: 2px;
+}
+
+/* --------------------------- per-org override row ------------------------ */
+.module-override {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-2);
+}
+.module-override:last-child { border-bottom: 0; }
+.module-override .mo-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  min-width: 0;
+}
+.module-override .mo-name svg.ico { width: 13px; height: 13px; color: var(--text-3); }
+.module-override select { min-height: 28px; font-size: 12px; }
+
+/* ==========================================================================
+   Checklists — the editor and the tick-in-place view
+   ========================================================================== */
+
+.checklist { display: flex; flex-direction: column; gap: 8px; }
+
+.checklist-rows { display: flex; flex-direction: column; gap: 5px; }
+
+.checklist-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.checklist-row input[type="text"] { min-height: 30px; font-size: 13px; }
+.checklist-row input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--blue-600); }
+
+.checklist-remove { opacity: .55; }
+.checklist-remove:hover { opacity: 1; color: var(--danger); background: var(--danger-bg); }
+
+.checklist-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-2);
+}
+.checklist-add input { min-height: 30px; font-size: 13px; }
+
+/* --------------------------- the record view ---------------------------- */
+.checklist-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-2);
+  background: var(--surface-2);
+}
+.checklist-progress .util-bar { flex: 1 1 auto; }
+.checklist-progress-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.checklist-steps { list-style: none; padding: 0; margin: 0; }
+
+.checklist-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border-2);
+}
+.checklist-step:last-child { border-bottom: 0; }
+
+.checklist-step input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 1px;
+  accent-color: var(--ok);
+  cursor: pointer;
+}
+
+.checklist-step label {
+  cursor: pointer;
+  font-size: var(--fs);
+  line-height: 1.5;
+  color: var(--text);
+  min-width: 0;
+}
+
+.checklist-step.is-done label {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+
+.checklist-step.is-saving { opacity: .6; }
+
+.checklist-step:hover { background: var(--surface-2); }
+
+[data-checklist-view].is-complete .checklist-progress-text { color: var(--ok); }
+
+/* --------------------------- version tags -------------------------------- */
+/* One look in both places it appears: the sign-in footer and the sidebar foot.
+   A release tag should read as metadata, not as a button. */
+.version-tag {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.login-footer .version-tag {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+/* the sidebar foot: quiet, pinned, and readable on the navy chrome */
+.sidebar-version {
+  margin-top: auto;
+  padding: 10px 14px 12px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.sidebar-version .version-tag {
+  border-color: rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .06);
+  color: var(--sidebar-text);
+  opacity: .85;
+}
+
+.sidebar.collapsed .sidebar-version {
+  padding: 9px 4px;
+  justify-content: center;
+}
+
+.sidebar.collapsed .sidebar-version .version-tag {
+  /* the rail is 60px: shrink to just the number rather than overflow */
+  font-size: 9px;
+  padding: 1px 3px;
+  letter-spacing: 0;
+  max-width: 48px;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+@media print {
+  .sidebar-version { display: none; }
+}
+
+/* ---------------------------------- tabs ---------------------------------- */
+/* An organization has up to 14 tabs. A single scrolled row hid six of them
+   behind a scrollbar nobody notices, so the row wraps instead: every section
+   stays visible and reachable without hunting. The underline still sits on the
+   active tab, and the shared border moves to the container so wrapped rows look
+   like one control rather than two stacked ones. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+  /* wrapping removes the need for a scroller entirely */
+  overflow: visible;
+  row-gap: 0;
+}
+
+.tabs .tab {
+  flex: 0 0 auto;
+  /* a wrapped tab keeps its own underline, pulled down to the container border */
+  margin-bottom: -1px;
+}
+
+/* On very narrow screens wrapping still wins, but let the labels shrink rather
+   than force a horizontal scrollbar. */
+@media (max-width: 640px) {
+  .tabs { gap: 0; }
+  .tabs .tab { padding: 8px 9px; font-size: 12.5px; }
+}
+
+/* ------------------------- compact dashboard feed ------------------------- */
+/* The home page feed is a glance, so each entry is one ellipsised line with the
+   age right-aligned. The previous two-line rows made a twelve-item list taller
+   than the cards beside it. */
+.feed li { padding: 5px 0; align-items: baseline; }
+
+/* the dot was offset 6px to sit beside a two-line block; a single line only
+   needs a small nudge so it lines up with the first text baseline */
+.feed li .dot { margin-top: 0; align-self: center; }
+
+.feed .feed-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.feed .feed-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed .feed-label { color: var(--text-2); }
+
+/* higher specificity than app.css's `.feed time { display:block }` so the age
+   sits on the same line as the entry rather than under it */
+.feed li .feed-line time {
+  display: inline-block;
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Settings — Storage tab layout and the Modules content-type card
+   ========================================================================== */
+
+/* Instance card: the meta grid runs horizontally and the data tree sits beside
+   it, so the card fills the width instead of leaving a long empty right edge. */
+/* The meta grid gets the flexible share and a hard floor, otherwise `1fr auto`
+   hands almost all the width to the tree and the values wrap one character per
+   line. The tree takes a fixed column that shrinks first. */
+.storage-instance {
+  display: grid;
+  grid-template-columns: minmax(420px, 1fr) minmax(240px, 380px);
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.storage-instance-grid {
+  /* three across is the sweet spot: label above value, room for a full path */
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 20px;
+}
+
+/* A path is one token: let it wrap at the slashes, not mid-letter */
+.storage-instance-grid .meta-item { min-width: 0; }
+.storage-instance-grid .meta-key { white-space: nowrap; }
+
+.storage-instance-grid .meta-val {
+  overflow-wrap: anywhere;
+}
+
+.storage-tree {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11.5px;
+  line-height: 1.55;
+  align-content: start;
+}
+
+@media (max-width: 1000px) {
+  .storage-instance { grid-template-columns: minmax(0, 1fr); }
+  .storage-tree { max-width: none; }
+}
+
+/* API card: two columns of detail so the copy is as tall as the Instance card
+   above it rather than a single line with a ragged bottom. */
+.api-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 8px 28px;
+  margin-top: 4px;
+}
+
+@media (max-width: 820px) {
+  .api-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.api-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.api-notes li { margin-bottom: 4px; }
+.api-notes code { font-size: 11px; }
+
+.api-columns .form-section-head { margin-top: 0; }
+
+/* Content types is its own section under the Modules card: a heading, then a
+   card, with real space above the heading so the two blocks read as separate
+   things rather than one long card. */
+.content-types-head {
+  margin-top: 26px;
+  margin-bottom: 8px;
+}
+
+.content-type-card {
+  margin-bottom: 0;
+}

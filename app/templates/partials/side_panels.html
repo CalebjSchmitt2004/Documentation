@@ -68,6 +68,136 @@
   </div>
 </div>
 
+{% if config_rack %}
+{# Where this configuration physically sits, stamped by the rack editor. The
+   card only renders when a rack actually holds this asset, so it never
+   appears as an empty promise on a laptop or a cloud VM. #}
+<div class="card">
+  <div class="card-head">{{ icon('server') }}<h3>Rack position</h3>
+    <span class="spacer"></span>
+    <a class="btn btn-sm btn-primary" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=config_rack.rack.id, device=(config_rack.device.id if config_rack.device else '')) }}">
+      {{ icon('grid') }} Rack view
+    </a>
+  </div>
+  <div class="card-body">
+    <div class="meta-grid" style="grid-template-columns:1fr">
+      <div class="meta-item">
+        <span class="meta-key">Rack</span>
+        <span class="meta-val">
+          <a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=config_rack.rack.id) }}">{{ config_rack.rack.get('name') or config_rack.rack.id }}</a>
+          {% if config_rack.rack.get('location') %}<div class="muted small">{{ config_rack.rack.location }}</div>{% endif %}
+        </span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-key">Position</span>
+        <span class="meta-val mono">U{{ config_rack.unit }}{% if (config_rack.height or 1)|int > 1 %}–U{{ config_rack.unit|int + config_rack.height|int - 1 }}{% endif %}</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-key">Face</span>
+        <span class="meta-val">
+          <span class="badge outline">{{ config_rack.face }}</span>
+          {% if config_rack.device and config_rack.device.full_depth %}<span class="badge">full depth</span>{% endif %}
+        </span>
+      </div>
+      {% if config_rack.summary %}
+      <div class="meta-item">
+        <span class="meta-key">Rack fill</span>
+        <span class="meta-val">
+          <div class="util-strip">
+            <div class="util-bar {{ 'warn' if config_rack.summary.percent > 75 }}">
+              <i style="width: {{ config_rack.summary.percent }}%"></i>
+            </div>
+            <span class="util-label">{{ config_rack.summary.used_units }}/{{ config_rack.summary.height }}U</span>
+          </div>
+        </span>
+      </div>
+      {% endif %}
+    </div>
+
+    {# --- ports: how many are patched, and to what ----------------------- #}
+    {% if config_rack.summary.ports_total %}
+    <div class="rack-ports-summary">
+      <div class="flex" style="gap:8px;align-items:baseline">
+        <span class="rack-label">Ports</span>
+        <span class="rack-meta">{{ config_rack.summary.ports_used }} of {{ config_rack.summary.ports_total }} used</span>
+        <span class="spacer"></span>
+        {% if config_rack.summary.ports_free %}
+        <span class="muted small">{{ config_rack.summary.ports_free }} free</span>
+        {% endif %}
+      </div>
+      <div class="util-strip" style="margin-top:5px">
+        <span class="util-bar">
+          <i style="width: {{ (config_rack.summary.ports_used / config_rack.summary.ports_total * 100)|round(0) }}%"></i>
+        </span>
+      </div>
+      {% if config_rack.cables %}
+      <div class="insp-list" style="margin-top:8px">
+        {% for c in config_rack.cables[:6] %}
+        <div class="insp-list-item">
+          <span class="vlan-dot" style="background: {{ c.colour }}"></span>
+          <div style="min-width:0">
+            <span class="small">
+              {{ c.from_label }}{% if c.from_port %} <span class="mono muted">{{ c.from_port }}</span>{% endif %}
+              → {{ c.to_label }}{% if c.to_port %} <span class="mono muted">{{ c.to_port }}</span>{% endif %}
+            </span>
+            <div class="insp-hint">{{ c.media }}{% if c.vlan_id %} · VLAN {{ c.vlan_id }}{% endif %}{% if c.network_name %} · {{ c.network_name|trim(22) }}{% endif %}</div>
+          </div>
+        </div>
+        {% endfor %}
+        {% if config_rack.cables|length > 6 %}
+        <div class="muted small">+ {{ config_rack.cables|length - 6 }} more cable{{ '' if config_rack.cables|length - 6 == 1 else 's' }}</div>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="insp-hint" style="margin-top:8px">No cables documented on this device yet.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {# --- guests running on this host ------------------------------------ #}
+    {% if config_rack.guests %}
+    <div class="rack-ports-summary">
+      <div class="flex" style="gap:8px;align-items:baseline">
+        <span class="rack-label">Guests</span>
+        <span class="rack-meta">{{ config_rack.guests|length }} running here</span>
+      </div>
+      <div class="insp-list" style="margin-top:6px">
+        {% for g in config_rack.guests %}
+        <div class="insp-list-item">
+          {{ icon('monitor' if g.kind == 'vm' else ('layers' if g.kind == 'service' else 'grid')) }}
+          <div style="min-width:0">
+            <span class="small">{{ g.label }}</span>
+            <div class="insp-hint">{{ g.kind }}{% if g.ip %} · <span class="mono">{{ g.ip }}</span>{% endif %}</div>
+          </div>
+          <span class="spacer"></span>
+          {% if g.configuration_id %}
+          <a class="icon-btn" href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=g.configuration_id) }}"
+             aria-label="Open {{ g.label }} configuration" title="Open configuration">{{ icon('external') }}</a>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    {# --- this configuration is itself a guest somewhere ----------------- #}
+    {% if config_rack.host %}
+    <div class="rack-ports-summary">
+      <div class="flex" style="gap:8px;align-items:baseline">
+        <span class="rack-label">Runs on</span>
+      </div>
+      <div class="small" style="margin-top:4px">
+        <a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=config_rack.host.rack.id, device=config_rack.host.device.id) }}">
+          {{ config_rack.host.device.label }}
+        </a>
+        <span class="muted"> · {{ config_rack.host.rack.get('name') or config_rack.host.rack.id }}</span>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 <div class="card">
   <div class="card-head">
     {{ icon('link') }}<h3>Related Items</h3>
@@ -75,25 +205,37 @@
     <span class="badge">{{ related|length }}</span>
   </div>
   <div class="card-body">
-    {% set grouped = related|groupby('label') %}
-    {% for label, rows in grouped %}
-      <div class="related-group">{{ label }}</div>
-      {% for r in rows[:6] %}
-      <div class="related-item">
-        {{ icon(collections.get(r.collection, {}).get('icon', 'link')) }}
-        <div style="min-width:0">
-          <a href="{{ url_for('views.record_detail', org_id=org.id, collection=r.collection, rec_id=r.id) }}">{{ r.title|trim(38) }}</a>
-          {% if r.subtitle %}<div class="sub">{{ r.subtitle }}</div>{% endif %}
-        </div>
-      </div>
+    {# Outbound links are solid, inbound (pointed at from elsewhere) are dashed,
+       so the direction of a relation is visible without reading the tooltip. #}
+    <div class="link-tokens" data-link-tokens data-for="rail-links"
+         data-link-action="{{ url_for('views.related_add', org_id=org.id, collection=collection, rec_id=rec.id) }}">
+      {% for r in related %}
+      <span class="link-chip {{ 'is-inbound' if r.direction == 'in' }}{{ ' is-removable' if r.direction == 'out' }}"
+            data-value="{{ r.ref }}"
+            title="{% if r.direction == 'in' %}Linked from {{ r.title }}{% else %}Linked to {{ r.title }}{% endif %}{% if r.subtitle %} · {{ r.subtitle }}{% endif %}">
+        {{ icon(r.icon) }}<span class="link-chip-text">{{ r.title|trim(34) }}</span>
+        {% if r.direction == 'in' %}
+        <span class="link-chip-dim" aria-hidden="true">←</span>
+        {% else %}
+        <form method="post" style="display:inline"
+              action="{{ url_for('views.related_remove', org_id=org.id, collection=collection, rec_id=rec.id) }}">
+          <input type="hidden" name="ref" value="{{ r.ref }}">
+          <button type="submit" class="link-chip-x" title="Unlink" aria-label="Unlink {{ r.title }}">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </form>
+        {% endif %}
+      </span>
+      {% else %}
+      <span class="lp-none">Nothing linked yet.</span>
       {% endfor %}
-      {% if rows|length > 6 %}
-      <div class="muted small">+ {{ rows|length - 6 }} more {{ label|lower }}</div>
-      {% endif %}
-    {% else %}
-      <p class="muted small mb-0">No Related Items to show</p>
-    {% endfor %}
-    <a class="small" href="{{ url_for('views.record_edit', org_id=org.id, collection=collection, rec_id=rec.id) }}">Add Related Item</a>
+    </div>
+
+    <button type="button" class="btn btn-sm"
+            data-link-picker="rail-links" data-link-mode="append">
+      {{ icon('plus') }} Add related items
+    </button>
+    <script type="application/json" data-link-source>{{ related_groups|tojson }}</script>
   </div>
 </div>
 
@@ -150,7 +292,7 @@
       <h2>Revision <span class="mono" id="rev-when"></span></h2>
       <span class="spacer"></span>
       <span class="muted small" id="rev-by"></span>
-      <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button>
+      <button type="button" class="icon-btn" data-close-modal aria-label="Close" title="Close">{{ icon('x') }}</button>
     </div>
     <div class="modal-body" id="rev-body">
       <p class="muted small">Loading…</p>

@@ -32,7 +32,8 @@
       <form method="get" class="flex grow" style="gap:8px">
         <div class="search-input" style="flex:0 1 280px">
           {{ icon('search') }}
-          <input type="search" name="q" value="{{ q }}" placeholder="Search across all organizations…">
+          <input type="search" name="q" value="{{ q }}" placeholder="Search across all organizations…"
+                 aria-label="Search across all organizations">
         </div>
         <select name="org" style="max-width:190px">
           <option value="">All organizations</option>

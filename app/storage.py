@@ -56,6 +56,7 @@ ORG_COLLECTIONS = (
     "documents",
     "attachments",
     "networks",
+    "racks",
     "vendors",
     "websites",
     "checklists",
@@ -74,6 +75,7 @@ COLLECTION_PREFIX = {
     "documents": "doc",
     "attachments": "att",
     "networks": "net",
+    "racks": "rck",
     "vendors": "ven",
     "websites": "web",
     "checklists": "chk",
@@ -86,6 +88,16 @@ class StorageError(Exception):
 
 class NotFound(StorageError):
     pass
+
+
+#: Suffixes that mark a JSON file as a companion to a record rather than a
+#: record. Checked by ``list_records`` so a rack's device/link files never show
+#: up as phantom racks.
+SIDECAR_SUFFIXES = (".devices.json", ".links.json", ".hosts.json", ".layout.json")
+
+
+def _is_sidecar(filename: str) -> bool:
+    return any(filename.endswith(suffix) for suffix in SIDECAR_SUFFIXES)
 
 
 def new_id(collection: str) -> str:
@@ -212,6 +224,11 @@ class Store:
         if not folder.exists():
             return out
         for path in folder.glob("*.json"):
+            # Sidecar documents share the folder with the records they belong
+            # to (`<id>.devices.json`, `<id>.hosts.json`, `<id>.links.json`) and
+            # must never be mistaken for a record of their own.
+            if _is_sidecar(path.name):
+                continue
             data = read_json(path)
             if isinstance(data, dict):
                 data.setdefault("id", path.stem)

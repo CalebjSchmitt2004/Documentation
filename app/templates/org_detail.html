@@ -14,6 +14,7 @@
   ('documents', 'Documents'),
   ('attachments', 'Files'),
   ('networks', 'Networks'),
+  ('racks', 'Racks'),
   ('vendors', 'Vendors'),
   ('websites', 'Websites'),
   ('checklists', 'Checklists'),
@@ -50,10 +51,13 @@
 
 <div class="tabs">
   {% for key, label in tabs %}
+  {# a switched-off module hides its tab rather than showing an empty list #}
+  {% if key not in module_flags or module_flags.get(key, True) %}
   {% set count = counts.get(key) if key not in ('overview', 'expirations', 'activity') else None %}
   <a class="tab {{ 'active' if tab == key }}" href="{{ url_for('views.org_detail', org_id=org.id, tab=key) }}">
     {{ label }}{% if count is not none %}<span class="count">{{ count }}</span>{% endif %}
   </a>
+  {% endif %}
   {% endfor %}
 </div>
 
@@ -96,7 +100,7 @@
           <table class="data">
             <tbody>
               {% for coll in record_collections %}
-              {% if counts.get(coll) %}
+              {% if counts.get(coll) and module_flags.get(coll, True) %}
               <tr>
                 <td class="primary" style="width:60%">
                   <a class="flex" href="{{ url_for('views.collection_list', org_id=org.id, collection=coll) }}">
@@ -231,7 +235,8 @@
     <form method="get" class="flex grow" style="gap: 8px" action="{{ url_for('views.collection_list', org_id=org.id, collection=tab) }}">
       <div class="search-input" style="flex: 0 1 300px">
         {{ icon('search') }}
-        <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Filter {{ meta.label|lower }}…">
+        <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Filter {{ meta.label|lower }}…"
+               aria-label="Filter {{ meta.label|lower }}">
       </div>
       <button class="btn btn-sm" type="submit">Filter</button>
     </form>

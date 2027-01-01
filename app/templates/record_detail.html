@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
+{% block head %}
+{% if collection == 'racks' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/racks.css') }}">{% endif %}
+{% endblock %}
 {% block title %}{{ rec.get('name') or rec.get('filename') or rec.get('common_name') or rec.id }} · {{ app_name }}{% endblock %}
 {% block content %}
 {% set title = rec.get('name') or rec.get('filename') or rec.get('common_name') or rec.id %}
@@ -183,7 +186,8 @@
             <span class="meta-val">
               {% if rec.get('password_url') %}
                 <a href="{{ rec.password_url }}" target="_blank" rel="noopener">{{ rec.password_url|trim(60) }}</a>
-                <a class="icon-btn" href="{{ rec.password_url }}" target="_blank" rel="noopener">{{ icon('external') }}</a>
+                <a class="icon-btn" href="{{ rec.password_url }}" target="_blank" rel="noopener"
+                   aria-label="Open {{ rec.get('name') or 'login' }} in a new tab" title="Open login page">{{ icon('external') }}</a>
               {% else %}—{% endif %}
             </span>
           </div>
@@ -218,33 +222,153 @@
   </div>
 
 {% elif collection == 'checklists' %}
-  <div class="card">
-    <div class="card-head">{{ icon('check-square') }}<h3>Steps</h3></div>
-    <div class="card-body">
-      {% set steps = rec.get('steps') or [] %}
+  {% set steps = rec.get('steps') or [] %}
+  {% set done_count = steps|selectattr('done')|list|length %}
+  {% set percent = ((done_count / steps|length * 100)|round(1)) if steps else 0 %}
+  <div class="card" data-checklist-view>
+    <div class="card-head">{{ icon('check-square') }}<h3>Steps</h3>
+      <span class="spacer"></span>
       {% if steps %}
-      <ul style="list-style:none;padding:0;margin:0">
+      <span class="checklist-progress-text" data-checklist-count>
+        {{ done_count }} of {{ steps|length }} complete
+      </span>
+      <a class="btn btn-sm btn-ghost" href="{{ url_for('views.record_edit', org_id=org.id, collection='checklists', rec_id=rec.id) }}">{{ icon('edit') }} Edit steps</a>
+      {% endif %}
+    </div>
+
+    {% if steps %}
+    <div class="checklist-progress">
+      <span class="util-bar"><i style="width:{{ percent }}%" data-checklist-bar></i></span>
+      <span class="util-label">{{ percent }}%</span>
+    </div>
+    {% endif %}
+
+    <div class="card-body">
+      {% if steps %}
+      {# Ticking posts straight away: no edit screen, no page reload. #}
+      <ul class="checklist-steps">
         {% for s in steps %}
-        <li class="flex" style="padding:7px 0;border-bottom:1px solid var(--border-2)">
-          <input type="checkbox" {{ 'checked' if s.done }} disabled>
-          <span {% if s.done %}style="text-decoration:line-through;color:var(--text-3)"{% endif %}>{{ s.label }}</span>
+        <li class="checklist-step {{ 'is-done' if s.done }}">
+          <input type="checkbox" id="step-{{ loop.index0 }}"
+                 {{ 'checked' if s.done }}
+                 data-step-toggle="{{ url_for('views.checklist_toggle', org_id=org.id, rec_id=rec.id) }}"
+                 data-step-index="{{ loop.index0 }}"
+                 aria-label="Mark “{{ s.label }}” complete">
+          <label for="step-{{ loop.index0 }}">{{ s.label }}</label>
         </li>
         {% endfor %}
       </ul>
-      <div class="muted small mt-8">{{ steps|selectattr('done')|list|length }} of {{ steps|length }} complete</div>
+      <p class="hint mt-8 mb-0">
+        Ticking a step saves it immediately. Use <em>Edit steps</em> to rename,
+        reorder or add steps.
+      </p>
       {% else %}
-      <p class="muted small mb-0">No steps defined. Edit the checklist to add steps.</p>
+      <p class="muted small mb-0">
+        No steps yet.
+        <a href="{{ url_for('views.record_edit', org_id=org.id, collection='checklists', rec_id=rec.id) }}">Add the first step</a>.
+      </p>
       {% endif %}
       {% if rec.get('description') %}<p class="mt-14">{{ rec.description }}</p>{% endif %}
     </div>
   </div>
   <div class="mt-14">{% include "partials/side_panels.html" %}</div>
 
+{% elif collection == 'racks' %}
+  {# ------------------------------ rack record ---------------------------- #}
+  {# The generic record layout treats a rack like any other asset, which hides
+     the one thing a rack *is*: its elevation. Show the read-only preview and
+     the stats, then the usual field list underneath. #}
+  {% set rack = rec %}
+  <div class="grid-2">
+    <div>
+      {% include "partials/rack_preview.html" %}
+      {% set ns = namespace(general=[]) %}
+      {% for f in fields %}
+        {% if f.name not in ('name', 'tags') and rec.get(f.name) not in (None, '') %}
+          {% set _ = ns.general.append(f) %}
+        {% endif %}
+      {% endfor %}
+      <div class="card">
+        <div class="card-head">{{ icon('server') }}<h3>Rack details</h3>
+          <span class="spacer"></span>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('views.record_edit', org_id=org.id, collection='racks', rec_id=rec.id) }}">{{ icon('edit') }} Edit</a>
+        </div>
+        <div class="card-body">
+          <div class="meta-grid">
+            {% for f in ns.general %}
+            <div class="meta-item">
+              <span class="meta-key">{{ f.label }}</span>
+              <span class="meta-val">
+                {% if f.kind == 'select' %}<span class="badge outline">{{ rec.get(f.name) }}</span>
+                {% elif f.kind in ('textarea', 'markdown') %}<span class="muted small">see below</span>
+                {% else %}{{ rec.get(f.name) }}{% endif %}
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+          {% for f in ns.general if f.kind in ('textarea', 'markdown') %}
+          <div class="long-field">
+            <div class="long-field-label">{{ f.label }}</div>
+            <div class="prose">{{ rec.get(f.name) }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head">{{ icon('grid') }}<h3>Utilisation</h3></div>
+        <div class="card-body">
+          {% if rack_summary %}
+          <div class="util-strip">
+            <div class="util-bar {{ 'warn' if rack_summary.percent > 75 }}">
+              <i style="width: {{ rack_summary.percent }}%"></i>
+            </div>
+            <span class="util-label">{{ rack_summary.used_units }}/{{ rack_summary.height }}U</span>
+          </div>
+          <div class="meta-grid" style="grid-template-columns:1fr;margin-top:8px">
+            <div class="meta-item"><span class="meta-key">Devices</span><span class="meta-val">{{ rack_summary.devices }}</span></div>
+            <div class="meta-item"><span class="meta-key">Cables</span><span class="meta-val">{{ rack_summary.links }}</span></div>
+            <div class="meta-item"><span class="meta-key">Free units</span><span class="meta-val">{{ rack_summary.free_units }}U</span></div>
+            <div class="meta-item"><span class="meta-key">Height</span><span class="meta-val">{{ rack_summary.height }}U</span></div>
+          </div>
+          {% else %}
+          <p class="muted small mb-0">No layout recorded for this rack yet.</p>
+          {% endif %}
+          <div class="mt-14">
+            <a class="btn btn-primary btn-block" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rec.id) }}">
+              {{ icon('grid') }} Open rack view
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Record</h3></div>
+        <div class="card-body">
+          <div class="meta-grid" style="grid-template-columns:1fr">
+            <div class="meta-item"><span class="meta-key">ID</span><span class="meta-val mono small">{{ rec.id }}</span></div>
+            <div class="meta-item"><span class="meta-key">Revision</span><span class="meta-val">v{{ rec.get('revision', 1) }}</span></div>
+            <div class="meta-item"><span class="meta-key">Created</span><span class="meta-val">{{ rec.get('created_at')|datetime }}</span></div>
+            <div class="meta-item"><span class="meta-key">Updated</span><span class="meta-val">{{ rec.get('updated_at')|datetime }}</span></div>
+          </div>
+        </div>
+      </div>
+      {% include "partials/side_panels.html" %}
+    </div>
+  </div>
+
 {% else %}
   {# ------------------------- generic record layout ------------------------ #}
+  {# The network link on a configuration is rendered as its own card below, so
+     keep the raw ids out of the generic grid — a record id in a details table
+     is noise next to a working link. #}
+  {% set skip_fields = ('name', 'tags') %}
+  {% if collection == 'configurations' %}
+    {% set skip_fields = skip_fields + ('network_id', 'network_name', 'subnet_id') %}
+  {% endif %}
   {% set ns = namespace(general=[], other=[]) %}
   {% for f in fields %}
-    {% if f.name not in ('name', 'tags') and rec.get(f.name) not in (None, '') %}
+    {% if f.name not in skip_fields and rec.get(f.name) not in (None, '') %}
       {% set _ = ns.general.append(f) %}
     {% endif %}
   {% endfor %}
@@ -276,9 +400,10 @@
                       <span class="ico-eye">{{ icon('eye') }}</span>
                       <span class="ico-eye-off">{{ icon('eye-off') }}</span>
                     </button>
-                    <button class="icon-btn" data-copy="{{ rec.get(f.name) }}">{{ icon('copy') }}</button>
+                    <button class="icon-btn" data-copy="{{ rec.get(f.name) }}"
+                            aria-label="Copy {{ f.label }}" title="Copy {{ f.label }}">{{ icon('copy') }}</button>
                   </span>
-                {% elif f.kind == 'bool' %}
+                {% elif f.kind in ('bool', 'switch') %}
                   {{ 'Yes' if rec.get(f.name) else 'No' }}
                 {% elif f.kind == 'select' %}
                   <span class="badge outline">{{ rec.get(f.name) }}</span>
@@ -309,6 +434,14 @@
       </div>
     </div>
     <div>
+      {% if collection == 'networks' %}
+        {# A network's whole point is its address plan, so the IPAM panel takes
+           the top of the rail and the generic Record card drops below it. #}
+        {% include "partials/network_panel.html" %}
+      {% endif %}
+      {% if collection == 'configurations' %}
+        {% include "partials/config_network.html" %}
+      {% endif %}
       <div class="card">
         <div class="card-head"><h3>Record</h3></div>
         <div class="card-body">

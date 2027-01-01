@@ -161,7 +161,7 @@
   cursor: pointer;
   user-select: none;
 }
-.remember input { width: 15px; height: 15px; accent-color: var(--blue-600); }
+.remember input { width: 15px; height: 15px; accent-color: var(--accent-text, var(--blue-600)); }
 
 .login-submit {
   height: 38px;
@@ -169,6 +169,7 @@
   margin-top: 2px;
   background: var(--blue-600);
   border-color: var(--blue-600);
+  color: var(--text-inv);
 }
 .login-submit:hover { background: var(--accent-hover, var(--blue-600)); }
 

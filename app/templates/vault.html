@@ -1,11 +1,16 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
-{% block title %}Password vault · {{ app_name }}{% endblock %}
+{% block title %}All passwords · {{ app_name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div class="page-head-main">
-    <div class="page-title">{{ icon('key') }} Password vault</div>
-    <div class="page-sub">Every credential across all organizations, grouped by folder.</div>
+    <div class="page-title">{{ icon('key') }} All passwords</div>
+    <div class="page-sub">
+      Every credential across all organizations, grouped by folder.
+      {% if orgs and not scope %}
+      Choose an organization above to add one, or open it from its own Passwords section.
+      {% endif %}
+    </div>
   </div>
   <div class="page-actions">
     {% if orgs %}
@@ -19,7 +24,8 @@
 <form method="get" class="list-toolbar card mb-8" style="border-radius: var(--radius-lg)">
   <div class="search-input">
     {{ icon('search') }}
-    <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, folder…">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search name, username, folder…"
+           aria-label="Search name, username, folder">
   </div>
   <select name="org" style="max-width:220px" onchange="this.form.submit()">
     <option value="">All organizations</option>
@@ -64,11 +70,13 @@
             <span class="flex">
               <span class="mono muted" id="{{ rid }}" data-hidden="1" data-value="{{ r.get('password') or '' }}">{{ '•' * ([r.get('password', '')|length, 12]|min) if r.get('password') else '—' }}</span>
               {% if r.get('password') %}
-              <button class="icon-btn reveal-btn" data-reveal="{{ rid }}" title="Reveal">
+              <button class="icon-btn reveal-btn" data-reveal="{{ rid }}" title="Reveal"
+                      aria-label="Show or hide {{ r.name }} password">
                 <span class="ico-eye">{{ icon('eye') }}</span>
                 <span class="ico-eye-off">{{ icon('eye-off') }}</span>
               </button>
-              <button class="icon-btn" data-copy="{{ r.password }}">{{ icon('copy') }}</button>
+              <button class="icon-btn" data-copy="{{ r.password }}"
+                        aria-label="Copy {{ r.name }} password" title="Copy password">{{ icon('copy') }}</button>
               {% endif %}
             </span>
           </td>
@@ -76,7 +84,8 @@
           <td>{% if r.get('otp_secret') %}<span class="badge ok">TOTP</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
           <td class="muted small nowrap">{{ r.get('updated_at')|ago }}</td>
           <td class="actions">
-            <a class="icon-btn" href="{{ url_for('views.record_edit', org_id=r.organization_id, collection='passwords', rec_id=r.id) }}">{{ icon('edit') }}</a>
+            <a class="icon-btn" href="{{ url_for('views.record_edit', org_id=r.organization_id, collection='passwords', rec_id=r.id) }}"
+               aria-label="Edit {{ r.name }}" title="Edit {{ r.name }}">{{ icon('edit') }}</a>
           </td>
         </tr>
         {% endfor %}

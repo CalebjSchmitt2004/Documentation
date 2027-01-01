@@ -57,6 +57,10 @@
       {% if subnet.get('gateway') %} · gateway <span class="mono">{{ subnet.gateway }}</span>{% endif %}
       · {{ stats.used }} of {{ stats.total }} used
       {% if subnet.get('last_scan_at') %} · scanned {{ subnet.last_scan_at|ago }}{% else %} · never scanned{% endif %}
+      {% if network %}
+      · documented as
+      <a href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=network.id) }}">{{ network.get('name') or network.get('subnet') or network.id }}</a>
+      {% endif %}
     </div>
   </div>
   <div class="page-actions">
@@ -68,6 +72,75 @@
           onsubmit="return confirm('Delete subnet {{ subnet.network }} and all of its address data?')">
       <button class="btn btn-danger-ghost" type="submit">{{ icon('trash') }} Delete</button>
     </form>
+  </div>
+</div>
+
+{# ------------------------- link to the Network record -------------------
+   A subnet and a Network record are the same thing seen from two sides, but the
+   reader arrived from the address-plan side and may never have seen the other.
+   This banner is the one place the join is stated, and it carries the two
+   directions of the repair: push (subnet → network) and pull (network → subnet).
+   A legacy subnet with no network gets the create action instead. #}
+<div class="card mb-8" id="network-link">
+  <div class="card-head">
+    {{ icon('network') }}<h3>Network record</h3>
+    <span class="spacer"></span>
+    {% if network %}
+    <span class="chip-doc">{{ icon('check-square') }} linked</span>
+    {% else %}
+    <span class="chip-gap">{{ icon('alert') }} not documented</span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    {% if network %}
+    <div class="net-panel-head">
+      <a class="net-name"
+         href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=network.id) }}">
+        Documented as {{ network.get('name') or network.get('subnet') or network.id }}
+      </a>
+      {% if network.get('vlan_id') %}
+      <span class="vlan-chip"><i class="vlan-dot" style="background:{{ network_vlan_colour }}" aria-hidden="true"></i>VLAN {{ network.vlan_id }}</span>
+      {% endif %}
+      {% if network.get('subnet') %}<span class="mono small">{{ network.subnet }}</span>{% endif %}
+    </div>
+    <p class="muted small mt-8 mb-0">
+      Editing this subnet updates that record's name, VLAN, gateway and description.
+      If the two have drifted, push one way or pull the other.
+    </p>
+    <div class="net-actions">
+      <form method="post" action="{{ url_for('netops.subnet_push_to_network', org_id=org.id, subnet_id=subnet.id) }}">
+        <button class="btn btn-sm" type="submit" title="Copy this subnet's name, VLAN, gateway and description onto the network record">
+          {{ icon('upload') }} Push to network
+        </button>
+      </form>
+      <form method="post" action="{{ url_for('netops.subnet_pull_from_network', org_id=org.id, subnet_id=subnet.id) }}">
+        <button class="btn btn-sm" type="submit" title="Copy the network record's name, VLAN, gateway and description onto this subnet">
+          {{ icon('download') }} Pull from network
+        </button>
+      </form>
+      <a class="btn btn-sm btn-ghost"
+         href="{{ url_for('views.record_detail', org_id=org.id, collection='networks', rec_id=network.id) }}">
+        {{ icon('external') }} Open network
+      </a>
+    </div>
+    {% else %}
+    <p class="small mb-0">
+      This subnet has no matching record in <strong>Networks</strong>, so it is
+      address data with no documentation behind it. Create the record and the two
+      stay in step from then on — the name, VLAN, gateway and description are
+      carried across.
+    </p>
+    <div class="net-actions">
+      <form method="post" action="{{ url_for('netops.subnet_create_network', org_id=org.id, subnet_id=subnet.id) }}">
+        <button class="btn btn-sm btn-primary" type="submit">
+          {{ icon('plus') }} Create the network record
+        </button>
+      </form>
+      <a class="btn btn-sm btn-ghost" href="{{ url_for('views.collection_list', org_id=org.id, collection='networks') }}">
+        {{ icon('network') }} All networks
+      </a>
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -116,6 +189,7 @@
           <div class="search-input" style="flex:0 1 280px">
             {{ icon('search') }}
             <input type="search" name="q" value="{{ q }}"
+                   aria-label="Filter addresses by IP, hostname or note"
                    placeholder="Address, hostname or note…">
           </div>
           <button class="btn btn-sm" type="submit">Filter</button>
@@ -135,8 +209,12 @@
           <tbody>
             {% for h in hosts %}
             {% set st = h.get('status', 'free') %}
+            {# Two anchors on purpose: `host-` is what the address grid above
+               links to, `addr-` is what the configuration card and the network
+               panel deep-link to. The row keeps one id and the address cell takes
+               the other, so neither side has to know about the other's naming. #}
             <tr id="host-{{ h.address }}">
-              <td class="mono primary">
+              <td class="mono primary" id="addr-{{ h.address }}">
                 <a href="{{ url_for('ipam.subnet_detail', org_id=org.id, subnet_id=subnet.id, q=h.address) }}">{{ h.address }}</a>
               </td>
               <td><span class="badge {{ 'ok' if st in ('device','gateway','dns') else ('muted' if st in ('free','offline') else 'info') }}">{{ st }}</span></td>
@@ -239,7 +317,7 @@
   <div class="modal">
     <form method="post" action="{{ url_for('ipam.subnet_edit', org_id=org.id, subnet_id=subnet.id) }}">
       <div class="modal-head"><h2>Edit {{ subnet.network }}</h2><span class="spacer"></span>
-        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close" title="Close">{{ icon('x') }}</button></div>
       <div class="modal-body">
         <div class="form-grid">
           <div class="field full">
@@ -281,7 +359,7 @@
   <div class="modal">
     <form method="post" action="{{ url_for('ipam.host_edit', org_id=org.id, subnet_id=subnet.id, address=h.address) }}">
       <div class="modal-head"><h2 class="mono">{{ h.address }}</h2><span class="spacer"></span>
-        <button type="button" class="icon-btn" data-close-modal>{{ icon('x') }}</button></div>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Close" title="Close">{{ icon('x') }}</button></div>
       <div class="modal-body">
         <div class="form-grid">
           <div class="field">

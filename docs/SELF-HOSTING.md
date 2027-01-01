@@ -267,6 +267,62 @@ records simply show the new ones as empty.
 
 ---
 
+## Upgrading to 1.1.0
+
+1.1.0 is a **drop-in replacement**. There is no migration script and nothing to
+convert; every new field is additive and defaults to something sensible.
+
+```bash
+# 1. back up first — it is one file and takes seconds
+python manage.py backup -o ~/documentation-$(date +%F).tar.gz
+
+# 2. deploy the new code and restart
+git pull && .venv/bin/pip install -r requirements.txt
+sudo systemctl restart documentation
+
+# 3. check it landed
+curl -s http://127.0.0.1:8080/healthz      # {"ok":true,"version":"1.1.0"}
+```
+
+Then, **once**, open **Settings → Networks & IPAM → Re-sync network links**. This
+is the only step an existing vault needs. The app derives its cross-references
+lazily — it never mass-writes your vault on boot — so after an upgrade your
+existing configurations will not yet be joined to their networks, racks or
+cables until this runs. It is idempotent: run it again and it changes nothing.
+
+What it does, per organization:
+
+- creates a Network record for any IPAM subnet that lacks one (and adopts an
+  existing network with a matching CIDR rather than making a duplicate)
+- builds a subnet for any network that has *Track in IPAM* on but no subnet yet
+- links every configuration whose `primary_ip` falls inside a network's CIDR
+- re-derives the rack, cable and guest stamps on those configurations
+
+### What changed for existing installs
+
+**Defaults are different, and only apply to a *new* vault.** The shipped defaults
+are now single-organization, single-user, all modules on. An existing
+`data/settings.json` keeps whatever it already has — an upgrade will not silently
+change your access mode. To switch a multi-org vault to the new shape, use
+**Settings → Access**.
+
+**Nothing was removed.** The old `/passwords/vault` URL still resolves; it now
+redirects into the Passwords section, which absorbed its reveal/copy controls. Old
+bookmarks keep working.
+
+**Two new collections exist** (`racks`, and `subnets` moved alongside `networks`).
+They are created inside each existing organization folder the first time it is
+written to, so there is nothing to pre-create.
+
+### Rolling back
+
+The vault is forward-compatible but not backward-compatible: a 1.0 build will
+ignore the new fields rather than break, so a rollback loses only the 1.1-specific
+values (rack positions, cable records, network links). If you need to keep them,
+restore the backup taken in step 1.
+
+---
+
 ## Move the data folder
 
 1. Stop the app.

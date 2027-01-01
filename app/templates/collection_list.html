@@ -20,6 +20,11 @@
     <div class="page-sub">{{ meta.blurb }} · {{ page_meta.total }} total</div>
   </div>
   <div class="page-actions">
+    {% if collection == 'racks' %}
+    <a class="btn" href="{{ url_for('racks.rack_overview', org_id=org.id) }}">
+      {{ icon('grid') }} Open rack view
+    </a>
+    {% endif %}
     {% if collection == 'attachments' %}
     {# files are uploaded, never created: this is the only action #}
     <button class="btn btn-primary" type="button" data-open-modal="upload-modal">
@@ -44,8 +49,10 @@
   </div>
   <div class="card-body">
     <p class="muted small mb-0">
-      Track subnets and addresses alongside these network records. An address found
-      by a scan can be promoted into a configuration for {{ org.name }}.
+      Each network with IPAM turned on has an address plan behind it: a subnet, a
+      host table and scan history. The <strong>IPAM</strong> column shows how full
+      each plan is. An address found by a scan can be promoted into a
+      configuration for {{ org.name }}.
     </p>
   </div>
 </div>
@@ -60,7 +67,8 @@
         {% if direction %}<input type="hidden" name="dir" value="{{ direction }}">{% endif %}
         <div class="search-input" style="flex: 0 1 300px">
           {{ icon('search') }}
-          <input type="search" name="q" value="{{ q }}" placeholder="Search {{ meta.label|lower }}…">
+          <input type="search" name="q" value="{{ q }}" placeholder="Search {{ meta.label|lower }}…"
+                 aria-label="Search {{ meta.label|lower }}">
         </div>
         <button class="btn btn-sm" type="submit">Filter</button>
         {% if q or active_filters %}

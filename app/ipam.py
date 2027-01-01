@@ -258,7 +258,8 @@ class Ipam:
     def create_subnet(self, org_id: str, network: str, *,
                       name: str = "", vlan: str = "", gateway: str = "",
                       dns: str = "", description: str = "",
-                      actor: str = "system", materialise: bool = True) -> dict:
+                      actor: str = "system", materialise: bool = True,
+                      link_network: bool = True) -> dict:
         net = normalize_network(network)
         cidr = str(net)
         for existing in self.list_subnets(org_id):
@@ -307,6 +308,14 @@ class Ipam:
                                   {"subnet_id": subnet_id, "hosts": hosts})
         self.store.log_activity(actor, "create", "subnets", subnet_id, org_id,
                                 record["name"])
+
+        # A subnet *is* a network: give it a documentation record straight away
+        # so the two never drift apart. Imported here rather than at module
+        # level because netsync imports back into this module.
+        if link_network:
+            from .netsync import create_network_for_subnet
+
+            create_network_for_subnet(self.store, org_id, record, actor)
         return record
 
     @staticmethod
@@ -335,6 +344,10 @@ class Ipam:
         updated["updated_by"] = actor
         write_json(subnet_dir(self.store, org_id) / f"{subnet_id}.json",
                               updated)
+        # keep the Network record that mirrors this subnet in step
+        from .netsync import sync_subnet_name_to_network
+
+        sync_subnet_name_to_network(self.store, org_id, updated, actor)
         return updated
 
     # -- addresses ------------------------------------------------------

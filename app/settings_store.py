@@ -62,6 +62,16 @@ DEFAULT_PALETTE_DARK = {
 }
 
 # Ready-made starting points shown as swatches in Settings.
+#
+# In light mode the two *button* seeds (``accent`` for Save/primary, ``accent_alt``
+# for the Create button and the brand dot) deliberately reuse the dark-mode
+# values. A mid-tone brand colour that reads as a crisp fill on a dark surface is
+# too dark to feel like a button on a white one, so light mode takes the brighter
+# dark-mode pair and lets everything else (hover tints, borders, soft
+# backgrounds) be derived from it.
+#
+# Text and chrome seeds (``sidebar``, ``surface``, ``bg``, ``text``) stay
+# mode-specific — those are what actually make light look like light.
 PRESET_PALETTES: list[dict[str, Any]] = [
     {
         "id": "itglue",
@@ -73,9 +83,9 @@ PRESET_PALETTES: list[dict[str, Any]] = [
         "id": "slate",
         "name": "Slate & teal",
         "light": {
-            "accent": "0f766e",
+            "accent": "2dd4bf",
             "sidebar": "1e293b",
-            "accent_alt": "14b8a6",
+            "accent_alt": "0d9488",
             "surface": "ffffff",
             "bg": "f1f5f9",
             "text": "0f172a",
@@ -93,9 +103,9 @@ PRESET_PALETTES: list[dict[str, Any]] = [
         "id": "plum",
         "name": "Plum & amber",
         "light": {
-            "accent": "7c3aed",
+            "accent": "a78bfa",
             "sidebar": "241c35",
-            "accent_alt": "f59e0b",
+            "accent_alt": "fbbf24",
             "surface": "ffffff",
             "bg": "f5f3ff",
             "text": "1f1b2e",
@@ -113,9 +123,9 @@ PRESET_PALETTES: list[dict[str, Any]] = [
         "id": "forest",
         "name": "Forest & lime",
         "light": {
-            "accent": "15803d",
+            "accent": "4ade80",
             "sidebar": "14281c",
-            "accent_alt": "84cc16",
+            "accent_alt": "a3e635",
             "surface": "ffffff",
             "bg": "f0f6f1",
             "text": "14281c",
@@ -133,9 +143,9 @@ PRESET_PALETTES: list[dict[str, Any]] = [
         "id": "graphite",
         "name": "Graphite & red",
         "light": {
-            "accent": "dc2626",
+            "accent": "f87171",
             "sidebar": "18181b",
-            "accent_alt": "f97316",
+            "accent_alt": "fb923c",
             "surface": "ffffff",
             "bg": "f4f4f5",
             "text": "18181b",
@@ -200,9 +210,24 @@ def relative_luminance(hex_no_hash: str) -> float:
     return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 
 
-def readable_on(hex_no_hash: str, dark: str = "16232e", light: str = "ffffff") -> str:
-    """Pick black-ish or white-ish text for a background."""
-    return dark if relative_luminance(hex_no_hash) > 0.45 else light
+def contrast_ratio(a: str, b: str) -> float:
+    la, lb = relative_luminance(a), relative_luminance(b)
+    high, low = max(la, lb), min(la, lb)
+    return (high + 0.05) / (low + 0.05)
+
+
+def readable_on(hex_no_hash: str, dark: str | None = None, light: str = "ffffff") -> str:
+    """Pick the most legible label colour for a background.
+
+    Chooses by measured contrast among three candidates rather than a luminance
+    threshold. Mid-tone brand colours sit either side of any fixed cut-off, and
+    a threshold silently picks the *worse* option: white on #a78bfa is 2.7:1
+    while dark ink is 5.9:1, and on #0d9488 ink is 4.3:1 while pure black is
+    5.6:1. Testing the candidates cannot make either mistake, so button labels
+    and badges stay readable for every preset without hand-tuning each one.
+    """
+    candidates = [light, dark or "16232e", "000000"]
+    return max(candidates, key=lambda c: contrast_ratio(hex_no_hash, c))
 
 
 def is_dark(hex_no_hash: str) -> bool:
@@ -218,6 +243,71 @@ def rotate_hue(
     sat = max(0.0, min(1.0, sat * sat_mul))
     light = max(0.04, min(0.96, light * light_mul))
     return _hex(tuple(c * 255 for c in colorsys.hls_to_rgb(hue, light, sat)))
+
+
+
+
+def _harder_surface(a: str, b: str) -> str:
+    """The lighter of two backgrounds — the harder one for dark text to clear.
+
+    Secondary text sits on both the page background and card surfaces. Meeting
+    contrast on the lighter surface means it also passes on the darker one.
+    """
+    return a if relative_luminance(a) >= relative_luminance(b) else b
+
+
+def _ensure_contrast(colour: str, background: str, minimum: float) -> str:
+    """Push ``colour`` toward black (or white) until it clears ``minimum``.
+
+    Derived palette shades are computed by mixing, which has no idea whether the
+    result is legible. A custom accent or a very light seed can produce grey
+    caption text that fails WCAG AA. Rather than hand-tuning each preset, walk
+    the colour toward the opposite end of the scale in small steps until it is
+    readable on ``background``.
+
+    Only used for secondary text; brand and status colours are left alone.
+    """
+    def _lum(hex_no_hash: str) -> float:
+        return relative_luminance(hex_no_hash)
+
+    def _ratio(a: str, b: str) -> float:
+        la, lb = _lum(a), _lum(b)
+        high, low = max(la, lb), min(la, lb)
+        return (high + 0.05) / (low + 0.05)
+
+    if _ratio(colour, background) >= minimum:
+        return colour
+
+    # decide the direction once: go lighter on a dark background, darker on a light one
+    target = "ffffff" if _lum(background) < 0.5 else "000000"
+    best = colour
+    for step in range(1, 21):
+        candidate = mix(colour, target, step * 0.05)
+        best = candidate
+        if _ratio(candidate, background) >= minimum:
+            return candidate
+    return best
+
+
+def hover_shade(fill: str, background: str, minimum: float = 1.15) -> str:
+    """A hover shade that is actually *visible* against its resting fill.
+
+    A fixed percentage cannot do this: 14% of a pale accent such as #fbbf24 is
+    only about 1.07:1, which reads as no feedback at all, while the same step on
+    a dark accent is plenty. So step away from the background in small
+    increments until the change clears ``minimum``, giving every preset a hover
+    state the eye can see. Direction is away from the surface the fill sits on:
+    darker on light surfaces, lighter on dark ones.
+    """
+    on_dark = relative_luminance(background) < 0.35
+    target = "ffffff" if on_dark else "000000"
+    best = fill
+    for step in range(1, 41):
+        candidate = mix(fill, target, step * 0.02)
+        best = candidate
+        if contrast_ratio(candidate, fill) >= minimum:
+            return candidate
+    return best
 
 
 def build_palette(seed: dict[str, str], mode: str = "light") -> dict[str, str]:
@@ -243,7 +333,12 @@ def build_palette(seed: dict[str, str], mode: str = "light") -> dict[str, str]:
         border_2 = mix(surface, "ffffff", 0.08)
         border_strong = mix(surface, "ffffff", 0.22)
         text_2 = mix(text, bg, 0.28)
-        text_3 = mix(text, bg, 0.48)
+        # 0.48 washed out to ~3.5:1 on the page background, under WCAG AA for
+        # body text. Check against both the page and the card surface, because
+        # captions appear on each, and take the harder target.
+        text_3 = _ensure_contrast(
+            mix(text, bg, 0.36), _harder_surface(bg, surface), 4.8
+        )
         row_hover = mix(surface, accent, 0.09)
         row_selected = mix(surface, accent, 0.18)
         topbar = surface
@@ -254,13 +349,37 @@ def build_palette(seed: dict[str, str], mode: str = "light") -> dict[str, str]:
         border_2 = mix(text, surface, 0.92)
         border_strong = mix(text, surface, 0.76)
         text_2 = mix(text, surface, 0.30)
-        text_3 = mix(text, surface, 0.52)
+        # the dark surface is forgiving; nudge toward the text colour until it
+        # clears AA so a pale custom palette cannot produce unreadable captions
+        text_3 = _ensure_contrast(
+            mix(text, surface, 0.52), _harder_surface(bg, surface), 4.8
+        )
         row_hover = mix(surface, accent, 0.04)
         row_selected = mix(surface, accent, 0.10)
         topbar = surface
 
     accent_soft = mix(accent, surface, 0.88 if not dark else 0.80)
-    accent_hover = darken(accent, 0.10) if not dark else lighten(accent, 0.12)
+    accent_alt = p["accent_alt"]
+
+    # Hover must be *visible* — see hover_shade. Direction follows the surface
+    # the fill sits on, so a pale accent darkens in dark mode (#2dd4bf) while a
+    # navy one still brightens (#1a73c9).
+    accent_hover = hover_shade(accent, surface)
+    accent_alt_hover = hover_shade(accent_alt, surface)
+
+    # A preset may reuse its dark-mode accents in light mode for button fills, and
+    # those are bright. Fine as a fill with a dark label, unreadable as *text* on
+    # a white card (a light teal sits at ~1.9:1). So light mode derives a separate
+    # "on light" shade by walking the accent toward black until it clears AA,
+    # and --accent-text picks between them per mode. Dark mode needs the mirror
+    # image: a navy accent (#1a73c9) on a near-black surface is only 3.4:1, so it
+    # is lifted until it clears the same bar.
+    if dark:
+        accent_text = _ensure_contrast(accent, surface, 5.0)
+        accent_alt_text = _ensure_contrast(accent_alt, surface, 5.0)
+    else:
+        accent_text = _ensure_contrast(accent, surface, 5.0)
+        accent_alt_text = _ensure_contrast(accent_alt, surface, 5.0)
 
     return {
         # brand
@@ -271,9 +390,14 @@ def build_palette(seed: dict[str, str], mode: str = "light") -> dict[str, str]:
         "--navy-800": darken(sidebar, 0.20),
         "--navy-700": rotate_hue(sidebar, 8, 1.05, 1.25),
         "--navy-600": rotate_hue(sidebar, 8, 1.0, 1.45),
-        "--orange-500": p["accent_alt"],
-        "--orange-100": mix(p["accent_alt"], surface, 0.88 if not dark else 0.80),
+        "--orange-500": accent_alt,
+        "--orange-100": mix(accent_alt, surface, 0.88 if not dark else 0.80),
         "--accent-hover": accent_hover,
+        "--accent-alt-hover": accent_alt_hover,
+        # the accent as *text on a surface* — legible on a light card even when
+        # the accent itself is a bright fill colour
+        "--accent-text": accent_text,
+        "--accent-alt-text": accent_alt_text,
         # surfaces
         "--bg": bg,
         "--surface": surface,
@@ -289,6 +413,7 @@ def build_palette(seed: dict[str, str], mode: str = "light") -> dict[str, str]:
         "--text-2": text_2,
         "--text-3": text_3,
         "--text-inv": readable_on(accent),
+        "--alt-text-inv": readable_on(accent_alt),
         "--sidebar-text": mix(sidebar, "ffffff", 0.62),
         "--sidebar-text-active": "#ffffff",
         # lines
@@ -358,19 +483,29 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "access": {
         # org_scope controls the shape of the vault itself:
-        #   "multi"  = many organizations, client tree in the sidebar (default)
         #   "single" = one organization IS the whole vault; the Organizations
         #              list and client tree disappear and the sidebar shows the
-        #              collections directly.
-        "org_scope": "multi",
+        #              collections directly. (default)
+        #   "multi"  = many organizations, client tree in the sidebar.
+        # A self-hosted documentation vault is usually one company, so single is
+        # the sensible out-of-the-box shape; Settings → Access switches it.
+        "org_scope": "single",
         # which organization is the whole vault in single-org mode. Empty means
         # "the first one", so switching modes never requires a choice up front.
         "primary_org_id": "",
         # accounts are independent of org scope: you can run a single-org vault
         # with several logins, or a multi-org vault with just the env admin.
+        # Off by default: one shared password is the least setup, and turning
+        # this on is a deliberate decision about who can sign in.
         "accounts_enabled": False,
         "allow_self_signup": False,
     },
+    # Which optional collections exist at all. Every module ships ENABLED; an
+    # empty dict means "all on", and anything absent is treated as on too, so a
+    # vault written before a module existed keeps every section. The Settings →
+    # Modules panel writes an explicit False for whatever you switch off.
+    # Per-organization overrides live on the organization record (app/modules.py).
+    "modules": {},
     "appearance": {
         "active_palette": "itglue",  # a preset id, or "custom"
         "palette": {"light": dict(DEFAULT_PALETTE_LIGHT), "dark": dict(DEFAULT_PALETTE_DARK)},
@@ -441,6 +576,11 @@ class SettingsStore:
 
     def access(self) -> dict[str, Any]:
         return self.load()["access"]
+
+    def modules(self) -> dict[str, Any]:
+        """Global on/off for optional collections. Empty means "all on"."""
+        value = self.load().get("modules")
+        return value if isinstance(value, dict) else {}
 
     def appearance(self) -> dict[str, Any]:
         return self.load()["appearance"]

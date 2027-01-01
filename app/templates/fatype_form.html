@@ -61,7 +61,8 @@
                 </select>
               </td>
               <td><input type="checkbox" name="field_table" value="{{ loop.index0 }}" {{ 'checked' if f.in_table }}></td>
-              <td class="actions"><button type="button" class="icon-btn" onclick="this.closest('tr').remove()">{{ icon('x') }}</button></td>
+              <td class="actions"><button type="button" class="icon-btn" aria-label="Remove this field" title="Remove this field"
+                          onclick="this.closest('tr').remove()">{{ icon('x') }}</button></td>
             </tr>
             {% endfor %}
           </tbody>
@@ -95,7 +96,7 @@
         <option value="email">email</option><option value="select">select</option>
         <option value="bool">bool</option></select></td>
       <td><input type="checkbox" name="field_table" value="${count}"></td>
-      <td class="actions"><button type="button" class="icon-btn" onclick="this.closest('tr').remove()">✕</button></td>`;
+      <td class="actions"><button type="button" class="icon-btn" aria-label="Remove row" title="Remove row" onclick="this.closest('tr').remove()">✕</button></td>`;
     tbody.appendChild(row);
   });
 </script>

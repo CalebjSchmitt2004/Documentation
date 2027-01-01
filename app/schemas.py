@@ -137,6 +137,15 @@ COLLECTION_META: dict[str, dict[str, Any]] = {
         "number_prefix": "NET",
         "blurb": "Subnets, VLANs, gateways and DHCP notes.",
     },
+    "racks": {
+        "label": "Racks",
+        "singular": "Rack",
+        "icon": "server",
+        "route": "racks",
+        "title_field": "name",
+        "number_prefix": "RCK",
+        "blurb": "Physical rack elevations with devices, ports and cables.",
+    },
     "vendors": {
         "label": "Vendors",
         "singular": "Vendor",
@@ -297,6 +306,19 @@ FIELD_CATALOGUE: dict[str, FieldDef] = {
     "port_count": FieldDef("port_count", "Port Count", "number"),
     "firmware": FieldDef("firmware", "Firmware", "text"),
     "host": FieldDef("host", "Host", "text"),
+    # configuration <-> network (maintained by app/netsync.py, never typed)
+    "network_id": FieldDef("network_id", "Network", "network", width="full", in_table=True),
+    "network_name": FieldDef("network_name", "Network name", "text", in_table=False),
+    "subnet_id": FieldDef("subnet_id", "IPAM Subnet", "text", in_table=False),
+    "vlan_id": FieldDef("vlan_id", "VLAN ID", "number"),
+    # rack placement (maintained by the rack editor, not the generic form)
+    "rack_id": FieldDef("rack_id", "Rack", "text", in_table=False),
+    "rack_unit": FieldDef("rack_unit", "Rack Position (U)", "number", in_table=False),
+    "rack_face": FieldDef(
+        "rack_face", "Mounted face", "select", options=["Front", "Back"], in_table=False
+    ),
+    "rack_height": FieldDef("rack_height", "Height (U)", "number", in_table=False),
+    "full_depth": FieldDef("full_depth", "Full depth", "bool", in_table=False),
     "vendor": FieldDef("vendor", "Vendor", "text"),
     "plan": FieldDef("plan", "Plan", "text"),
     "account_owner": FieldDef("account_owner", "Account Owner", "text"),
@@ -373,6 +395,32 @@ FIELD_CATALOGUE: dict[str, FieldDef] = {
     "gateway": FieldDef("gateway", "Gateway", "text", in_table=True),
     "vlan_id": FieldDef("vlan_id", "VLAN ID", "number"),
     "dhcp_range": FieldDef("dhcp_range", "DHCP Range", "text"),
+    # racks
+    "location": FieldDef("location", "Location / site", "text", in_table=True),
+    "u_height": FieldDef(
+        "u_height", "Rack height (U)", "number", in_table=True, placeholder="42"
+    ),
+    "rack_width": FieldDef(
+        "rack_width", "Width", "select", options=["19\u2033", "23\u2033", "10\u2033"], in_table=False
+    ),
+    "power_circuits": FieldDef(
+        "power_circuits",
+        "Power circuits",
+        "textarea",
+        width="full",
+        placeholder="A: 16A \u00b7 B: 16A \u00b7 fed from UPS-01",
+    ),
+    # network <-> IPAM link
+    "ipam_enabled": FieldDef(
+        "ipam_enabled",
+        "Track this network in IPAM",
+        "switch",
+        width="full",
+        help=(
+            "Creates an IPAM subnet for this network's CIDR and keeps the two "
+            "in step. Switching it off keeps the subnet and only clears the link."
+        ),
+    ),
     # vendors
     "account_number": FieldDef("account_number", "Account Number", "text", in_table=True),
     "support_phone": FieldDef("support_phone", "Support Phone", "phone"),
@@ -406,6 +454,7 @@ def fields_for(collection: str, extra: list[dict] | None = None) -> list[FieldDe
             "primary_ip",
             "mac_address",
             "hostname",
+            "network_id",
             "cpu",
             "ram",
             "storage",
@@ -498,6 +547,19 @@ def fields_for(collection: str, extra: list[dict] | None = None) -> list[FieldDe
             "gateway",
             "vlan_id",
             "dhcp_range",
+            "ipam_enabled",
+            "description",
+            "notes",
+            "tags",
+        ]
+    elif collection == "racks":
+        defs = [
+            "name",
+            "location",
+            "u_height",
+            "rack_width",
+            "power_circuits",
+            "status",
             "description",
             "notes",
             "tags",
@@ -582,17 +644,9 @@ EXPIRATION_SOURCES = [
     ("flexible_assets", "renewal_date", "Renewal"),
 ]
 
-# Related-item pairings: the "Related Items" panel shows these on every record.
-RELATED_TYPES = [
-    ("configurations", "Configurations"),
-    ("passwords", "Passwords"),
-    ("documents", "Documents"),
-    ("contacts", "Contacts"),
-    ("locations", "Locations"),
-    ("domains", "Domains"),
-    ("ssl_certificates", "SSL Certificates"),
-    ("flexible_assets", "Flexible Assets"),
-]
+# What can be linked to what now lives in app/linking.py as LINKABLE, which
+# also covers IPAM subnets and racks. This list was the previous second
+# source of truth; it is gone so the two can never disagree.
 
 STATUS_TONES = {
     "active": "ok",
@@ -631,6 +685,7 @@ SIDEBAR_GROUPS = [
         "items": [
             ("flexible_assets", "Flexible Assets", "layers"),
             ("networks", "Networks", "network"),
+            ("racks", "Racks", "server"),
             ("vendors", "Vendors", "truck"),
             ("websites", "Websites", "monitor"),
             ("attachments", "Files", "paperclip"),

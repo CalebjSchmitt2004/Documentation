@@ -96,6 +96,7 @@
 
   <footer class="login-footer muted small">
     {{ branding.app_name }}{% if brand_suffix %} · {{ brand_suffix }}{% endif %}
+    {% if version %}<span class="version-tag" title="Release {{ version }}">v{{ version }}</span>{% endif %}
   </footer>
 </main>
 

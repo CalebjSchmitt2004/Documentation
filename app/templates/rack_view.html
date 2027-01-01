@@ -1,0 +1,1653 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ rack.get('name') or rack.id }} · Rack · {{ app_name }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/racks.css') }}">
+{% endblock %}
+
+{% set face_view = (request.args.get('face') or 'front')|lower %}
+{% set dev = by_id.get(selected_device) %}
+{% set sel_link = (links|selectattr('id', 'equalto', selected_link)|list|first) if selected_link else None %}
+{% set add_url = url_for('racks.device_add', org_id=org.id, rack_id=rack.id) %}
+{% set view_url = url_for('racks.rack_view', org_id=org.id, rack_id=rack.id) %}
+
+{% block content %}
+<div class="rack-page" id="rack-page"
+     data-org="{{ org.id }}"
+     data-rack="{{ rack.id }}"
+     data-height="{{ elevation.height }}"
+     data-u-h-base="22"
+     data-view="{{ face_view if face_view in ('front', 'back', 'both') else 'front' }}"
+     data-move-url="{{ url_for('racks.device_move', org_id=org.id, rack_id=rack.id, device_id='__DEV__') }}"
+     data-add-url="{{ add_url }}">
+
+  <div class="breadcrumb">
+    {% if single_org %}
+    <a href="{{ url_for('racks.rack_overview', org_id=org.id) }}">Racks</a>
+    {% else %}
+    <a href="{{ url_for('views.organizations') }}">Organizations</a>
+    <span class="sep">/</span>
+    <a href="{{ url_for('views.org_detail', org_id=org.id) }}">{{ org.name }}</a>
+    <span class="sep">/</span>
+    <a href="{{ url_for('racks.rack_overview', org_id=org.id) }}">Racks</a>
+    {% endif %}
+    <span class="sep">/</span><span>{{ rack.get('name')|trim(40) or rack.id }}</span>
+  </div>
+
+  <div class="page-head">
+    <div class="page-head-main">
+      <div class="page-title">{{ icon('server') }} {{ rack.get('name') or rack.id }}</div>
+      <div class="page-sub">
+        {% if rack.get('location') %}{{ rack.location }} · {% endif %}
+        {{ elevation.height }}U
+        {% if rack.get('rack_width') %} · {{ rack.rack_width }}{% endif %}
+        · {{ summary.devices }} device{{ '' if summary.devices == 1 else 's' }}
+        · {{ summary.links }} cable{{ '' if summary.links == 1 else 's' }}
+        · {{ summary.percent }}% used
+      </div>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-sm" href="{{ url_for('racks.rack_overview', org_id=org.id) }}">
+        {{ icon('grid') }} All racks
+      </a>
+      <a class="btn btn-sm" href="{{ url_for('views.record_edit', org_id=org.id, collection='racks', rec_id=rack.id) }}">
+        {{ icon('edit') }} Rack settings
+      </a>
+      <a class="btn btn-sm" href="{{ url_for('views.record_detail', org_id=org.id, collection='racks', rec_id=rack.id) }}">
+        {{ icon('file-text') }} Record
+      </a>
+    </div>
+  </div>
+
+  <noscript>
+    <div class="noscript-note">
+      <strong>Scripting is off.</strong> The rack is still fully editable — every
+      button on this page is a normal form. Dragging devices, cable curves and the
+      zoom control need JavaScript; the <a href="#rack-contents">Rack contents</a>
+      tables below list everything either way.
+    </div>
+  </noscript>
+
+  <div class="rack-layout">
+
+    {# ================================ left rail ============================ #}
+    <div class="rack-rail-left">
+      <div class="card">
+        <div class="card-head">
+          {{ icon('plus') }}<h3>Devices</h3>
+          <span class="spacer"></span>
+          <span class="badge">{{ palette_total }} available</span>
+        </div>
+
+        <div class="rack-search">
+          {{ icon('search') }}
+          <input type="search" id="palette-search" placeholder="Filter devices…"
+                 aria-label="Filter the device palette" autocomplete="off">
+        </div>
+
+        <div class="rack-palette-scroll" id="palette">
+          {% for group in device_palette %}
+          <div class="palette-group" data-group="{{ group.type }}">
+            <div class="palette-group-head">
+              {{ group.type }} <span class="n">{{ group.entries|length }}</span>
+            </div>
+            {% for entry in group.entries %}
+            <form method="post" action="{{ add_url }}" class="palette-form">
+              <input type="hidden" name="configuration_id" value="{{ entry.id }}">
+              <input type="hidden" name="unit" value="" data-unit-slot>
+              <button class="palette-item" type="submit" draggable="true"
+                      data-drag='{{ {"configuration_id": entry.id, "label": entry.label}|tojson }}'
+                      title="Add {{ entry.label }} to the rack">
+                <span class="palette-swatch" style="background:{{ entry.colour }}"></span>
+                <span style="min-width:0">
+                  <span class="palette-name" data-name="{{ entry.label|lower }}">{{ entry.label|trim(30) }}</span>
+                  {% if entry.sub %}<span class="palette-sub">{{ entry.sub|trim(30) }}</span>{% endif %}
+                </span>
+                <span class="palette-add">{{ icon('plus') }}</span>
+              </button>
+            </form>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="palette-empty">
+            Every configuration in {{ org.name }} is already on this rack.
+          </div>
+          {% endfor %}
+
+          <div class="palette-group">
+            <div class="palette-group-head">Decorative / hardware <span class="n">{{ device_types|length }}</span></div>
+            {% for dt in device_types %}
+            <form method="post" action="{{ add_url }}" class="palette-form">
+              <input type="hidden" name="device_type" value="{{ dt.name }}">
+              <input type="hidden" name="height" value="{{ dt.height }}">
+              <input type="hidden" name="unit" value="" data-unit-slot>
+              <button class="palette-item" type="submit" draggable="true"
+                      data-drag='{{ {"device_type": dt.name, "height": dt.height}|tojson }}'
+                      title="Add a {{ dt.name }} (no configuration behind it)">
+                <span class="palette-swatch" style="background:{{ dt.colour }}"></span>
+                <span class="palette-name" data-name="{{ dt.name|lower }}">{{ dt.name }}</span>
+                {% if dt.height > 1 %}<span class="rack-meta">{{ dt.height }}U</span>{% endif %}
+                <span class="palette-add">{{ icon('plus') }}</span>
+              </button>
+            </form>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="card-foot" style="display:block">
+          <label class="rack-label" for="palette-unit">Place new gear at U</label>
+          <div class="flex" style="margin-top:5px">
+            <input type="number" id="palette-unit" min="1" max="{{ elevation.height }}"
+                   placeholder="{{ next_free }}" style="width:78px;min-height:28px"
+                   aria-describedby="palette-unit-hint">
+            <span class="hint" id="palette-unit-hint">blank = lowest free U</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {# ================================ elevation =========================== #}
+    <div class="rack-rail-centre">
+      <div class="rack-frame">
+        <div class="rack-frame-head">
+          <span class="rack-label">{{ rack.get('name')|trim(24) or rack.id }} | <span id="face-word">Front</span></span>
+          <span class="spacer"></span>
+
+          <div class="segmented" role="group" aria-label="Which rack face to show">
+            <button type="button" data-face="front" aria-pressed="{{ 'true' if face_view != 'back' and face_view != 'both' else 'false' }}">Front</button>
+            <button type="button" data-face="back" aria-pressed="{{ 'true' if face_view == 'back' else 'false' }}">Back</button>
+            <button type="button" data-face="both" aria-pressed="{{ 'true' if face_view == 'both' else 'false' }}">Both</button>
+          </div>
+
+          <div class="zoom-control" role="group" aria-label="Zoom the rack">
+            <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+            <span class="zoom-value" id="zoom-value">100%</span>
+            <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <div class="rack-canvas-wrap">
+          <div class="rack-strip">
+            <div class="rack-canvas" id="rack-canvas" style="--u-total: {{ elevation.height }}">
+
+              <div class="rack-ruler left" aria-hidden="true">
+                {% for row in elevation.rows %}
+                <div class="rack-tick {{ 'is-major' if row.unit % 5 == 0 or row.unit == 1 }}"><span>{{ row.unit }}</span></div>
+                {% endfor %}
+              </div>
+              <div class="rack-ruler right" aria-hidden="true">
+                {% for row in elevation.rows %}
+                <div class="rack-tick {{ 'is-major' if row.unit % 5 == 0 or row.unit == 1 }}"><span>{{ row.unit }}</span></div>
+                {% endfor %}
+              </div>
+
+              <div class="rack-grid" role="presentation">
+                {% for row in elevation.rows %}
+                {# A slot is empty only when nothing is mounted AND no full-depth
+                   device from the other face reaches through it. A blocked slot
+                   still has to read as "not placeable", so it gets its own class
+                   and a spoken reason rather than looking like free space. #}
+                <div class="rack-cell cell-front{{ ' is-empty' if not row.front and not row.front_blocked }}{{ ' is-blocked' if row.front_blocked and not row.front }}"
+                     data-unit="{{ row.unit }}" data-face="Front"
+                     {% if row.front_blocked and not row.front %}title="Blocked: {{ row.front_blocked.label }} is full-depth through U{{ row.unit }}"{% endif %}>
+                  <span class="sr-only">U{{ row.unit }} front{% if row.front %}: {{ row.front.label }}{% elif row.front_blocked %}: blocked by {{ row.front_blocked.label }} which is full-depth{% else %}: free{% endif %}</span>
+                </div>
+                <div class="rack-cell cell-back{{ ' is-empty' if not row.back and not row.back_blocked }}{{ ' is-blocked' if row.back_blocked and not row.back }}"
+                     data-unit="{{ row.unit }}" data-face="Back"
+                     {% if row.back_blocked and not row.back %}title="Blocked: {{ row.back_blocked.label }} is full-depth through U{{ row.unit }}"{% endif %}>
+                  <span class="sr-only">U{{ row.unit }} back{% if row.back %}: {{ row.back.label }}{% elif row.back_blocked %}: blocked by {{ row.back_blocked.label }} which is full-depth{% else %}: free{% endif %}</span>
+                </div>
+                {% endfor %}
+              </div>
+
+              <div class="rack-devices" id="rack-devices">
+                {% for d in devices %}
+                {% set top = elevation.height - (d.unit|int + d.height|int - 1) %}
+                <div class="rack-device {{ 'is-selected' if d.id == selected_device }}"
+                     id="dev-{{ d.id }}"
+                     style="--u-top: {{ top }}; --u-span: {{ d.height }}; --dev: {{ d.colour }}"
+                     data-id="{{ d.id }}"
+                     data-unit="{{ d.unit }}"
+                     data-height="{{ d.height }}"
+                     data-face="{{ d.face or 'Front' }}"
+                     data-label="{{ d.label }}"
+                     data-type="{{ d.device_type }}"
+                     data-span="{{ d.height }}"
+                     data-full-depth="{{ '1' if d.full_depth else '0' }}"
+                     data-config="{{ d.configuration_id or '' }}"
+                     tabindex="0" role="button"
+                     aria-label="{{ d.label }}, {{ d.device_type }}, U{{ d.unit }} to U{{ d.unit|int + d.height|int - 1 }}, {{ d.face or 'Front' }}">
+                  {# The only place a device can be picked up. Dragging from
+                     anywhere else used to collide with the port squares, which
+                     is why cabling was fiddly: you aimed at a port and moved the
+                     whole device instead. #}
+                  <span class="dev-grab" title="Drag to move · U{{ d.unit }}" aria-hidden="true">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round"><path d="M8 7h.01M8 12h.01M8 17h.01M16 7h.01M16 12h.01M16 17h.01"/></svg>
+                  </span>
+                  <span class="dev-icon">{{ icon(d.icon or 'box') }}</span>
+                  <span class="dev-name">{{ d.label|trim(22) }}</span>
+                  {% if d.height|int > 1 %}<span class="dev-type">{{ d.device_type|trim(16) }}</span>{% endif %}
+                  <span class="dev-spacer"></span>
+                  {% if d.children %}
+                  <span class="rack-children">
+                    {% for child in d.children[:3] %}
+                    <span class="rack-child" title="{{ child.label }} ({{ child.kind }})">
+                      {{ icon('monitor' if child.kind == 'vm' else ('box' if child.kind == 'container' else 'layers')) }}{{ child.label|trim(10) }}
+                    </span>
+                    {% endfor %}
+                    {% if d.children|length > 3 %}<span class="rack-child">+{{ d.children|length - 3 }}</span>{% endif %}
+                  </span>
+                  {% endif %}
+                  {% if d.ports %}
+                  <span class="rack-ports" data-ports="{{ d.ports|length }}">
+                    {% for p in d.ports[:12] %}
+                    <button type="button" class="rack-port {{ 'is-cabled' if port_colours.get(d.id, {}).get(p.id) }}"
+                            data-device="{{ d.id }}" data-port="{{ p.id }}" data-port-name="{{ p.name }}"
+                            {% if port_colours.get(d.id, {}).get(p.id) %}style="--port-colour: {{ port_colours[d.id][p.id] }}"{% endif %}
+                            title="{{ p.name }}{% if port_colours.get(d.id, {}).get(p.id) %} · cabled{% else %} · free{% endif %}"
+                            aria-label="Port {{ p.name }}{{ ' cabled' if port_colours.get(d.id, {}).get(p.id) else ' free' }}"
+                            tabindex="-1"></button>
+                    {% endfor %}
+                    {% if d.ports|length > 12 %}<span class="port-more">+{{ d.ports|length - 12 }}</span>{% endif %}
+                  </span>
+                  {% endif %}
+                  <span class="dev-u">U{{ d.unit }}{% if d.height|int > 1 %}–{{ d.unit|int + d.height|int - 1 }}{% endif %}</span>
+                </div>
+                {% endfor %}
+              </div>
+
+              <svg class="rack-cables" id="rack-cables" aria-hidden="true"
+                   xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="rack-legend" id="rack-legend">
+          {% for vlan in elevation.vlans %}
+          <button type="button" class="vlan-chip" data-vlan="{{ vlan.vlan_id or vlan.name }}"
+                  style="--chip-colour: {{ vlan.colour }}" aria-pressed="false"
+                  title="Highlight only {{ vlan.name }}">
+            <span class="vlan-dot"></span>
+            <span>{{ vlan.name|trim(22) }}{% if vlan.vlan_id %} <span class="rack-meta">{{ vlan.vlan_id }}</span>{% endif %}</span>
+            <span class="vlan-count">{{ vlan.count }}</span>
+          </button>
+          {% else %}
+          <span class="hint-inline">No cables yet. Select a device and use <strong>Connect</strong> on one of its ports.</span>
+          {% endfor %}
+        </div>
+
+        <div class="rack-frame-foot">
+          <span class="rack-label">{{ devices|length }} devices · {{ summary.free_units }}U free</span>
+          <span class="spacer"></span>
+          <label class="switch" for="toggle-labels" title="Show a label on every cable">
+            <input type="checkbox" id="toggle-labels" role="switch">
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span class="switch-label rack-label">Cable labels</span>
+          </label>
+          <div class="segmented" role="group" aria-label="Cable routing style">
+            <button type="button" data-route="smooth" aria-pressed="true">Smooth</button>
+            <button type="button" data-route="orthogonal" aria-pressed="false">Right-angle</button>
+          </div>
+        </div>
+      </div>
+
+      {# ------------------------- accessible fallback ----------------------- #}
+      <div class="rack-fallback" id="rack-contents">
+        <div class="card">
+          <div class="card-head">{{ icon('grid') }}<h3>Rack contents</h3>
+            <span class="spacer"></span>
+            <span class="muted small">Everything on this page, without JavaScript</span>
+          </div>
+          <div class="card-body">
+            <div class="fallback-grid">
+              <div>
+                <div class="rack-label mb-8">Devices</div>
+                <table class="data">
+                  <thead><tr><th>U</th><th>Label</th><th>Type</th><th>Face</th><th>Config</th></tr></thead>
+                  <tbody>
+                    {% for d in devices|sort(attribute='unit', reverse=true) %}
+                    <tr>
+                      <td class="mono nowrap">U{{ d.unit }}{% if d.height|int > 1 %}–{{ d.unit|int + d.height|int - 1 }}{% endif %}</td>
+                      <td class="primary"><a href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id, device=d.id) }}">{{ d.label }}</a>
+                        {% if d.children %}<div class="sub muted small">{{ d.children|length }} child{{ '' if d.children|length == 1 else 'ren' }}</div>{% endif %}
+                      </td>
+                      <td>{{ d.device_type }}</td>
+                      <td>{{ d.face or 'Front' }}{% if d.full_depth %} · full depth{% endif %}</td>
+                      <td>{% if d.configuration_id and by_id %}<a href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=d.configuration_id) }}">open</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" class="muted">No devices on this rack yet.</td></tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                <div class="rack-label mb-8">Cables</div>
+                <table class="data">
+                  <thead><tr><th>From</th><th>To</th><th>VLAN</th><th>Media</th></tr></thead>
+                  <tbody>
+                    {% for link in links %}
+                    <tr>
+                      <td>{{ link.from_label }}{% if link.from_port %}<div class="sub muted small mono">{{ link.from_port }}</div>{% endif %}</td>
+                      <td>{{ link.to_label }}{% if link.to_port %}<div class="sub muted small mono">{{ link.to_port }}</div>{% endif %}</td>
+                      <td class="mono nowrap"><span class="vlan-dot" style="background:{{ link.colour }}"></span>
+                        {{ link.vlan_id or '—' }}{% if link.network_name %}<div class="sub muted small">{{ link.network_name }}</div>{% endif %}</td>
+                      <td>{{ link_kinds.get(link.kind, {}).get('label', link.kind) }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="muted">No cables documented yet.</td></tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {# ================================ inspector =========================== #}
+    <div class="rack-rail-right">
+      <div class="card inspector-card">
+
+        {% if dev %}
+        {# ------------------------------- device ---------------------------- #}
+        <div class="card-head">
+          {{ icon(dev.icon or 'box') }}<h3>{{ dev.label|trim(24) }}</h3>
+          <span class="spacer"></span>
+          <span class="badge outline">U{{ dev.unit }}{% if dev.height|int > 1 %}–{{ dev.unit|int + dev.height|int - 1 }}{% endif %}</span>
+          <a class="icon-btn" href="{{ view_url }}" title="Close inspector" aria-label="Close inspector">{{ icon('x') }}</a>
+        </div>
+        <div class="inspector-body">
+
+          <form method="post" action="{{ url_for('racks.device_update', org_id=org.id, rack_id=rack.id, device_id=dev.id) }}">
+            <input type="hidden" name="device" value="{{ dev.id }}">
+            <div class="insp-field">
+              <label for="d-label">Label</label>
+              <input type="text" id="d-label" name="label" value="{{ dev.label }}" maxlength="80" required>
+            </div>
+            <div class="insp-field">
+              <label for="d-type">Type</label>
+              <select id="d-type" name="device_type">
+                {% for dt in device_types %}
+                <option value="{{ dt.name }}" {{ 'selected' if dt.name == dev.device_type }}>{{ dt.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="insp-row three">
+              <div class="insp-field">
+                <label for="d-unit">Position (U)</label>
+                <input type="number" id="d-unit" name="unit" min="1" max="{{ elevation.height }}" value="{{ dev.unit }}">
+              </div>
+              <div class="insp-field">
+                <label for="d-height">Height</label>
+                <input type="number" id="d-height" name="height" min="1" max="10" value="{{ dev.height }}">
+              </div>
+              <div class="insp-field">
+                <label for="d-face">Face</label>
+                <select id="d-face" name="face">
+                  <option value="Front" {{ 'selected' if (dev.face or 'Front') == 'Front' }}>Front</option>
+                  <option value="Back" {{ 'selected' if dev.face == 'Back' }}>Back</option>
+                </select>
+              </div>
+            </div>
+            <div class="insp-field">
+              <label class="switch" for="d-full" style="text-transform:none;letter-spacing:0">
+                <input type="checkbox" id="d-full" name="full_depth" value="1" role="switch" {{ 'checked' if dev.full_depth }}>
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span class="switch-label">Full depth</span>
+              </label>
+            </div>
+            <div class="insp-field">
+              <label for="d-config">Linked configuration</label>
+              <select id="d-config" name="configuration_id">
+                <option value="">— none (decorative) —</option>
+                {% for cfg in configs %}
+                <option value="{{ cfg.id }}" {{ 'selected' if cfg.id == dev.configuration_id }}>{{ cfg.label|trim(34) }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="insp-field">
+              <label for="d-notes">Notes</label>
+              <textarea id="d-notes" name="notes" rows="2" placeholder="Anything worth knowing about this slot">{{ dev.notes or '' }}</textarea>
+            </div>
+            <div class="insp-actions">
+              <button class="btn btn-primary btn-sm" type="submit">{{ icon('save') }} Save</button>
+            </div>
+          </form>
+
+          {# ---- ports: the count is a property of the device, not the label ---- #}
+          {% if dev.device_type in ['Switch', 'Patch panel', 'Patchbox', 'Router', 'Firewall', 'Gateway / console'] %}
+          <div class="insp-section">
+            <div class="insp-section-head">
+              {{ icon('grid') }} Ports
+              <span class="spacer"></span>
+              <span class="rack-meta">{{ dev.ports | length }}</span>
+            </div>
+            <p class="insp-hint" style="margin-bottom:8px">
+              {% set cabled = ports_used_ids | default([]) %}
+              {% set used_count = dev.ports | selectattr('id', 'in', cabled) | list | length %}
+              {{ used_count }} of {{ dev.ports | length }} port{{ '' if dev.ports | length == 1 else 's' }} used
+            </p>
+            <form method="post"
+                  action="{{ url_for('racks.device_ports', org_id=org.id, rack_id=rack.id, device_id=dev.id) }}">
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label class="lbl" for="d-port-count">Port count</label>
+                  <input type="number" id="d-port-count" name="port_count" min="1" max="48"
+                         value="{{ dev.ports | length }}" {{ 'disabled' if dev.ports_inherit }}>
+                </div>
+                <div class="insp-field" style="justify-content:flex-end">
+                  <label class="switch" for="d-inherit" style="min-height:0">
+                    <input type="checkbox" id="d-inherit" name="inherit" value="1" role="switch"
+                           {{ 'checked' if dev.ports_inherit }}>
+                    <span class="switch-track"><span class="switch-thumb"></span></span>
+                    <span class="switch-label" style="font-size:11px">Inherit from config</span>
+                  </label>
+                </div>
+              </div>
+              <button class="btn btn-sm btn-block" type="submit">{{ icon('save') }} Apply port count</button>
+            </form>
+            <p class="insp-hint" style="margin-top:6px">
+              Cabled ports cannot be removed — disconnect them first.
+            </p>
+          </div>
+          {% endif %}
+
+          <div class="insp-actions">
+            <form method="post" action="{{ add_url }}">
+              <input type="hidden" name="duplicate" value="{{ dev.id }}">
+              <input type="hidden" name="device" value="{{ dev.id }}">
+              <button class="btn btn-sm" type="submit" title="Copy this device onto the rack">{{ icon('copy') }} Duplicate</button>
+            </form>
+            <form method="post" action="{{ url_for('racks.device_delete', org_id=org.id, rack_id=rack.id, device_id=dev.id) }}"
+                  onsubmit="return confirm('Remove {{ dev.label|replace("'", "\\'") }} from this rack? Its cables go too.')">
+              <button class="btn btn-sm btn-danger-ghost" type="submit">{{ icon('trash') }} Remove</button>
+            </form>
+          </div>
+
+          {% if dev.configuration_id %}
+          <div class="insp-section">
+            <div class="insp-section-head"><span class="rack-label">Configured as</span></div>
+            <a class="link-chip" href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=dev.configuration_id) }}">
+              {{ icon('server') }}<span class="link-chip-text">
+                {% for cfg in configs %}{% if cfg.id == dev.configuration_id %}{{ cfg.label }}{% endif %}{% endfor %}
+              </span>
+            </a>
+          </div>
+          {% endif %}
+
+          {# ------------------------------ ports ---------------------------- #}
+          <div class="insp-section">
+            <div class="insp-section-head">
+              <span class="rack-label">Ports</span>
+              <span class="spacer"></span>
+              <span class="badge">{{ dev.ports|length }}</span>
+            </div>
+            {% if dev.ports %}
+            <div class="insp-list">
+              {% for p in dev.ports[:14] %}
+              {% set pc = port_colours.get(dev.id, {}).get(p.id) %}
+              <div class="insp-list-item">
+                {{ icon('link') }}
+                <span class="grow">
+                  <span class="name mono">{{ p.name }}</span>
+                  <span class="sub">{{ 'cabled' if pc else 'free' }}</span>
+                </span>
+                {% if pc %}<span class="vlan-dot" style="background:{{ pc }}"></span>{% endif %}
+                <button type="button" class="btn btn-sm btn-ghost" data-connect="{{ dev.id }}"
+                        data-connect-port="{{ p.id }}" data-connect-name="{{ p.name }}"
+                        data-connect-color="{{ pc or '' }}">Connect</button>
+              </div>
+              {% endfor %}
+              {% if dev.ports|length > 14 %}
+              <div class="muted small" style="padding:4px 6px">+ {{ dev.ports|length - 14 }} more ports</div>
+              {% endif %}
+            </div>
+            {% else %}
+            <p class="muted small mb-0">This device type has no patchable ports.</p>
+            {% endif %}
+          </div>
+
+          {# ----------------------------- cables ---------------------------- #}
+          <div class="insp-section">
+            <div class="insp-section-head">
+              <span class="rack-label">Cables on this device</span>
+              <span class="spacer"></span>
+              <span class="badge">{{ links_by_device.get(dev.id, [])|length }}</span>
+            </div>
+            <div class="insp-list">
+              {% for link in links_by_device.get(dev.id, []) %}
+              <div class="insp-list-item">
+                <span class="cable-dash" style="--line-colour: {{ link.colour }}; width:14px; height:0; border-top:2px solid {{ link.colour }}; border-radius:2px; flex:0 0 14px"></span>
+                <span class="grow">
+                  <a class="name" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id, link=link.id, device=dev.id) }}">
+                    {{ link.from_label if link.from_device != dev.id else link.to_label|trim(22) }}
+                  </a>
+                  <span class="sub">{{ link.vlan_id or 'untagged' }}{% if link.network_name %} · {{ link.network_name|trim(18) }}{% endif %}</span>
+                </span>
+                <form method="post" action="{{ url_for('racks.link_delete', org_id=org.id, rack_id=rack.id, link_id=link.id) }}">
+                  <input type="hidden" name="device" value="{{ dev.id }}">
+                  <button class="icon-btn" type="submit" title="Remove this cable" aria-label="Remove this cable">{{ icon('trash') }}</button>
+                </form>
+              </div>
+              {% else %}
+              <p class="muted small mb-0" style="padding:2px 6px">No cables on this device.</p>
+              {% endfor %}
+            </div>
+          </div>
+
+          {# ----------------------------- children -------------------------- #}
+          <div class="insp-section">
+            <div class="insp-section-head">
+              <span class="rack-label">Children (VMs / containers)</span>
+              <span class="spacer"></span>
+              <span class="badge">{{ dev.children|length }}</span>
+            </div>
+            <div class="insp-list">
+              {% for child in dev.children %}
+              <div class="insp-list-item">
+                {{ icon('monitor' if child.kind == 'vm' else ('box' if child.kind == 'container' else 'layers')) }}
+                <span class="grow">
+                  <span class="name">{{ child.label }}</span>
+                  <span class="sub">{{ child.kind }}{% if child.ip %} · {{ child.ip }}{% endif %}</span>
+                </span>
+                {% if child.configuration_id %}
+                <a class="icon-btn" aria-label="Open {{ child.label }}'s configuration" title="Open configuration"
+                   href="{{ url_for('views.record_detail', org_id=org.id, collection='configurations', rec_id=child.configuration_id) }}"
+                   title="Linked configuration">{{ icon('external') }}</a>
+                {% endif %}
+                <form method="post" action="{{ url_for('racks.child_delete', org_id=org.id, rack_id=rack.id, device_id=dev.id, child_id=child.id) }}">
+                  <button class="icon-btn" type="submit" title="Remove {{ child.label }}" aria-label="Remove {{ child.label }}">{{ icon('x') }}</button>
+                </form>
+              </div>
+              {% else %}
+              <p class="muted small mb-0" style="padding:2px 6px">Nothing running on this host yet.</p>
+              {% endfor %}
+            </div>
+
+            <form method="post" action="{{ url_for('racks.child_add', org_id=org.id, rack_id=rack.id, device_id=dev.id) }}"
+                  style="margin-top:8px">
+              <input type="hidden" name="device" value="{{ dev.id }}">
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label for="c-label">Label</label>
+                  <input type="text" id="c-label" name="label" placeholder="dc01" required>
+                </div>
+                <div class="insp-field">
+                  <label for="c-kind">Kind</label>
+                  <select id="c-kind" name="kind">
+                    {% for kind in child_kinds %}<option value="{{ kind.name }}">{{ kind.label }}</option>{% endfor %}
+                  </select>
+                </div>
+              </div>
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label for="c-ip">IP</label>
+                  <input type="text" id="c-ip" name="ip" placeholder="10.10.1.20">
+                </div>
+                <div class="insp-field">
+                  <label for="c-config">Configuration</label>
+                  <select id="c-config" name="configuration_id">
+                    <option value="">—</option>
+                    {% for cfg in configs %}<option value="{{ cfg.id }}">{{ cfg.label|trim(24) }}</option>{% endfor %}
+                  </select>
+                </div>
+              </div>
+              <button class="btn btn-sm btn-block" type="submit">{{ icon('plus') }} Add child</button>
+            </form>
+          </div>
+        </div>
+
+        {% elif sel_link %}
+        {# -------------------------------- cable --------------------------- #}
+        <div class="card-head">
+          {{ icon('link') }}<h3>Cable</h3>
+          <span class="spacer"></span>
+          <span class="vlan-dot" style="background:{{ sel_link.colour }}"></span>
+          <a class="icon-btn" href="{{ view_url }}" title="Close inspector" aria-label="Close inspector">{{ icon('x') }}</a>
+        </div>
+        <div class="inspector-body">
+          <div class="insp-cable-line with-gap" style="margin-bottom:10px">
+            <span>{{ sel_link.from_label }}{% if sel_link.from_port %} <span class="muted">{{ sel_link.from_port }}</span>{% endif %}</span>
+            <span class="cable-dash" style="--line-colour: {{ sel_link.colour }}"></span>
+            <span>{{ sel_link.to_label }}{% if sel_link.to_port %} <span class="muted">{{ sel_link.to_port }}</span>{% endif %}</span>
+          </div>
+
+          <form method="post" action="{{ url_for('racks.link_update', org_id=org.id, rack_id=rack.id, link_id=sel_link.id) }}">
+            <div class="insp-row">
+              <div class="insp-field">
+                <label for="l-vlan">VLAN ID</label>
+                <input type="text" id="l-vlan" name="vlan_id" value="{{ sel_link.vlan_id or '' }}"
+                       list="vlan-options" autocomplete="off" placeholder="10" data-cable-vlan>
+              </div>
+              <div class="insp-field">
+                <label for="l-kind">Media</label>
+                <select id="l-kind" name="kind">
+                  {% for key, meta in link_kinds.items() %}
+                  <option value="{{ key }}" {{ 'selected' if key == sel_link.kind }}>{{ meta.label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <div class="insp-field">
+              <label for="l-network">Network / VLAN</label>
+              <select id="l-network" name="network_id" data-cable-network>
+                <option value="">— none —</option>
+                {% for net in networks %}
+                <option value="{{ net.id }}" data-vlan="{{ net.vlan }}"
+                        data-name="{{ net.name }}" data-source="{{ net.source }}"
+                        {{ 'selected' if net.id == sel_link.network_id }}>
+                  {{ net.name|trim(34) }}{% if net.vlan %} · VLAN {{ net.vlan }}{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="insp-field">
+              <label for="l-network-name">Network name</label>
+              <input type="text" id="l-network-name" name="network_name"
+                     data-cable-network-name value="{{ sel_link.network_name or '' }}">
+            </div>
+            <div class="insp-field">
+              <label for="l-to">Other end</label>
+              <select id="l-to" name="to_device">
+                <option value="">— outside the rack —</option>
+                {% for other in devices %}
+                {% if other.id != sel_link.from_device %}
+                <option value="{{ other.id }}" {{ 'selected' if other.id == sel_link.to_device }}>{{ other.label|trim(30) }}</option>
+                {% endif %}
+                {% endfor %}
+              </select>
+            </div>
+            <div class="insp-row">
+              <div class="insp-field">
+                <label for="l-from-port">From port</label>
+                <input type="text" id="l-from-port" name="from_port" value="{{ sel_link.from_port or '' }}" list="port-options">
+              </div>
+              <div class="insp-field">
+                <label for="l-to-port">To port</label>
+                <input type="text" id="l-to-port" name="to_port" value="{{ sel_link.to_port or '' }}" list="port-options">
+              </div>
+            </div>
+            <div class="insp-field">
+              <label for="l-label">Label</label>
+              <input type="text" id="l-label" name="label" value="{{ sel_link.label or '' }}" placeholder="uplink">
+            </div>
+            <div class="insp-field">
+              <label for="l-notes">Notes</label>
+              <textarea id="l-notes" name="notes" rows="2">{{ sel_link.notes or '' }}</textarea>
+            </div>
+            <div class="insp-actions">
+              <button class="btn btn-primary btn-sm" type="submit">{{ icon('save') }} Save cable</button>
+            </div>
+          </form>
+
+          <div class="insp-actions">
+            <form method="post" action="{{ url_for('racks.link_delete', org_id=org.id, rack_id=rack.id, link_id=sel_link.id) }}"
+                  onsubmit="return confirm('Remove this cable?')">
+              <button class="btn btn-sm btn-danger-ghost btn-block" type="submit">{{ icon('trash') }} Remove cable</button>
+            </form>
+          </div>
+
+          <div class="insp-section">
+            <div class="insp-section-head"><span class="rack-label">Endpoints</span></div>
+            <div class="insp-list">
+              {% for link_dev in [sel_link.from_device, sel_link.to_device] %}
+              {% if link_dev and by_id.get(link_dev) %}
+              <div class="insp-list-item">
+                {{ icon(by_id[link_dev].icon or 'box') }}
+                <span class="grow">
+                  <a class="name" href="{{ url_for('racks.rack_view', org_id=org.id, rack_id=rack.id, device=link_dev) }}">{{ by_id[link_dev].label }}</a>
+                  <span class="sub">U{{ by_id[link_dev].unit }} · {{ by_id[link_dev].device_type }}</span>
+                </span>
+              </div>
+              {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        {% else %}
+        {# ------------------------------ summary --------------------------- #}
+        <div class="card-head">
+          {{ icon('server') }}<h3>Rack summary</h3>
+          <span class="spacer"></span>
+          <span class="badge">{{ summary.percent }}%</span>
+        </div>
+        <div class="inspector-body">
+          <div class="insp-summary">
+            <div class="util-strip">
+              <div class="util-bar {{ 'warn' if summary.percent > 75 }}">
+                <i style="width: {{ summary.percent }}%"></i>
+              </div>
+              <span class="util-label">{{ summary.used_units }}/{{ summary.height }}U</span>
+            </div>
+            <div class="insp-stats">
+              <div class="insp-stat"><b>{{ summary.devices }}</b><span>devices</span></div>
+              <div class="insp-stat"><b>{{ summary.links }}</b><span>cables</span></div>
+              <div class="insp-stat"><b>{{ summary.free_units }}</b><span>U free</span></div>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="insp-hint">
+              {{ icon('alert') }}
+              <div>
+                Select a device to edit its label, position and configuration.
+                Click a port square to start a <strong>Connect</strong> — click the
+                port on the other device to finish. Drag a device up or down to move
+                it; drop it on an empty U to place it exactly.
+              </div>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="insp-section-head"><span class="rack-label">Add a cable</span></div>
+            <form method="post" action="{{ url_for('racks.link_add', org_id=org.id, rack_id=rack.id) }}">
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label for="a-from">From device</label>
+                  <select id="a-from" name="from_device" required>
+                    {% for d in devices %}<option value="{{ d.id }}">{{ d.label|trim(24) }}</option>{% endfor %}
+                  </select>
+                </div>
+                <div class="insp-field">
+                  <label for="a-to">To device</label>
+                  <select id="a-to" name="to_device">
+                    <option value="">— outside the rack —</option>
+                    {% for d in devices %}<option value="{{ d.id }}">{{ d.label|trim(24) }}</option>{% endfor %}
+                  </select>
+                </div>
+              </div>
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label for="a-from-port">From port</label>
+                  <input type="text" id="a-from-port" name="from_port" list="port-options" placeholder="Gi1/0/1">
+                </div>
+                <div class="insp-field">
+                  <label for="a-to-port">To port</label>
+                  <input type="text" id="a-to-port" name="to_port" list="port-options" placeholder="eth0">
+                </div>
+              </div>
+              <div class="insp-field">
+                <label for="a-network">Network / VLAN</label>
+                {# Picking a network fills the VLAN and the name below, so a cable
+                   is tagged from the documented network instead of by retyping a
+                   VLAN id nobody remembers. #}
+                <select id="a-network" name="network_id" data-cable-network>
+                  <option value="">— not on a network —</option>
+                  {% for net in networks %}
+                  <option value="{{ net.id }}" data-vlan="{{ net.vlan }}"
+                          data-name="{{ net.name }}" data-source="{{ net.source }}">
+                    {{ net.name|trim(34) }}{% if net.vlan %} · VLAN {{ net.vlan }}{% endif %}{% if net.subnet %} · {{ net.subnet }}{% endif %}
+                  </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="insp-row">
+                <div class="insp-field">
+                  <label for="a-vlan">VLAN</label>
+                  <input type="text" id="a-vlan" name="vlan_id" list="vlan-options"
+                         placeholder="10" data-cable-vlan autocomplete="off">
+                </div>
+                <div class="insp-field">
+                  <label for="a-kind">Media</label>
+                  <select id="a-kind" name="kind">
+                    {% for key, meta in link_kinds.items() %}<option value="{{ key }}">{{ meta.label }}</option>{% endfor %}
+                  </select>
+                </div>
+              </div>
+              <div class="insp-field">
+                <label for="a-network-name">Network name</label>
+                <input type="text" id="a-network-name" name="network_name"
+                       data-cable-network-name autocomplete="off"
+                       placeholder="fills from the network above">
+              </div>
+              <button class="btn btn-sm btn-block" type="submit">{{ icon('plus') }} Add cable</button>
+            </form>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# --------------------------- shared datalists --------------------------- #}
+  <datalist id="vlan-options">
+    {% for net in networks %}{% if net.vlan %}<option value="{{ net.vlan }}">{{ net.name|trim(30) }}</option>{% endif %}{% endfor %}
+  </datalist>
+  <datalist id="port-options">
+    {% for p in port_options %}<option value="{{ p.name }}">{{ p.device_label }}</option>{% endfor %}
+  </datalist>
+
+  <div class="rack-tip" id="rack-tip" role="status" aria-live="polite"></div>
+
+  {# the connect flow's own POST form; JS fills and submits it #}
+  <form method="post" action="{{ url_for('racks.link_add', org_id=org.id, rack_id=rack.id) }}"
+        id="connect-form" class="hidden">
+    <input type="hidden" name="from_device" id="cf-from-device">
+    <input type="hidden" name="from_port" id="cf-from-port">
+    <input type="hidden" name="to_device" id="cf-to-device">
+    <input type="hidden" name="to_port" id="cf-to-port">
+    <input type="hidden" name="vlan_id" id="cf-vlan">
+    <input type="hidden" name="device" id="cf-device">
+  </form>
+
+  {# the drag-and-drop placement form #}
+  <form method="post" action="{{ add_url }}" id="drop-form" class="hidden">
+    <input type="hidden" name="configuration_id" id="df-config">
+    <input type="hidden" name="device_type" id="df-type">
+    <input type="hidden" name="height" id="df-height">
+    <input type="hidden" name="unit" id="df-unit">
+    <input type="hidden" name="face" id="df-face" value="Front">
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+
+  const page = document.getElementById("rack-page");
+  if (!page) return;
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const toast = (msg, kind) => { if (window.itgToast) window.itgToast(msg, kind || "info"); };
+
+  const canvas = $("#rack-canvas");
+  const svg = $("#rack-cables");
+  const host = $("#rack-devices");
+  const tip = $("#rack-tip");
+
+  /* Declared with the other top-of-module constants: drawCables() is
+     called from applyZoom() a few lines below, so anything it closes over
+     has to be initialised before that call or the whole IIFE dies on a
+     temporal-dead-zone reference and no cables are ever drawn. */
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  /* The runway is reserved by CSS (.rack-strip's right padding), so read it
+     rather than hard-coding a second number that can drift out of step. */
+  function cableRunway() {
+    const value = getComputedStyle(page).getPropertyValue("--cable-lane");
+    return parseFloat(value) || 86;
+  }
+
+  const height = parseInt(page.dataset.height, 10) || 42;
+  const moveUrl = page.dataset.moveUrl;
+
+  /* ------------------------------- prefs --------------------------------- */
+  const STORE = {
+    zoom: "itg.rack.zoom",
+    route: "itg.rack.route",
+    labels: "itg.rack.labels",
+    face: "itg.rack.face",
+    vlan: "itg.rack.vlan"
+  };
+  function pref(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function setPref(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* private mode */ }
+  }
+
+  let routeStyle = pref(STORE.route, "smooth") === "orthogonal" ? "orthogonal" : "smooth";
+  let showLabels = pref(STORE.labels, "0") === "1";
+  let focusVlan = pref(STORE.vlan, "");
+  let pending = null;         /* {device, port, name} while connecting */
+  let dragging = null;        /* {el, startY, unit, height, face} */
+
+  /* --------------------------------- zoom -------------------------------- */
+  const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3];
+  const AUTO = "auto";
+  let zoom = pref(STORE.zoom, AUTO);
+  if (zoom !== AUTO) {
+    zoom = parseFloat(zoom);
+    if (isNaN(zoom) || ZOOMS.indexOf(zoom) === -1) zoom = AUTO;
+  }
+
+  /* A 42U rack at full size is ~950px tall, which does not fit a laptop. Rather
+     than making the user find the zoom control on first visit, pick the largest
+     step that shows the whole strip, and remember it only once they choose
+     themselves. */
+  function fitZoom() {
+    const canvas = $("#rack-canvas");
+    if (!canvas) return 1;
+    const available = window.innerHeight - canvas.getBoundingClientRect().top - 96;
+    const perUnit = 22;
+    const wanted = available / (perUnit * height);
+    let best = ZOOMS[0];
+    for (let i = 0; i < ZOOMS.length; i += 1) {
+      if (ZOOMS[i] <= wanted) best = ZOOMS[i];
+    }
+    return Math.max(ZOOMS[0], Math.min(1, best));
+  }
+
+  function applyZoom(next, remember) {
+    zoom = Math.max(0.7, Math.min(1.3, Math.round(next * 10) / 10));
+    page.style.setProperty("--rack-zoom", String(zoom));
+    const label = $("#zoom-value");
+    if (label) label.textContent = Math.round(zoom * 100) + "%";
+    if (remember) setPref(STORE.zoom, String(zoom));
+    drawCables();
+  }
+  applyZoom(zoom === AUTO ? fitZoom() : zoom, zoom !== AUTO);
+
+  $("#zoom-in").addEventListener("click", () => applyZoom(zoom + 0.1, true));
+  $("#zoom-out").addEventListener("click", () => applyZoom(zoom - 0.1, true));
+
+  /* ---------------------------- face switching --------------------------- */
+  const faceWords = { front: "Front", back: "Back", both: "Both faces" };
+  function setFace(next) {
+    if (["front", "back", "both"].indexOf(next) === -1) next = "front";
+    page.dataset.view = next;
+    $$(".segmented [data-face]").forEach((b) => {
+      b.setAttribute("aria-pressed", b.dataset.face === next ? "true" : "false");
+    });
+    const word = $("#face-word");
+    if (word) word.textContent = faceWords[next];
+    setPref(STORE.face, next);
+
+    /* Redraw after the browser has applied the new data-view. Calling
+       drawCables() synchronously here measures the *old* layout, because the
+       CSS change has not been laid out yet, so every cable would anchor to the
+       previous face's geometry. */
+    requestAnimationFrame(() => requestAnimationFrame(drawCables));
+  }
+  $$(".segmented [data-face]").forEach((btn) => {
+    btn.addEventListener("click", () => setFace(btn.dataset.face));
+  });
+  setFace(pref(STORE.face, page.dataset.view || "front"));
+
+  /* --------------------------- route style / labels --------------------- */
+  $$(".segmented [data-route]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      routeStyle = btn.dataset.route === "orthogonal" ? "orthogonal" : "smooth";
+      setPref(STORE.route, routeStyle);
+      $$(".segmented [data-route]").forEach((b) => {
+        b.setAttribute("aria-pressed", b.dataset.route === routeStyle ? "true" : "false");
+      });
+      drawCables();
+    });
+  });
+  $$(".segmented [data-route]").forEach((b) => {
+    b.setAttribute("aria-pressed", b.dataset.route === routeStyle ? "true" : "false");
+  });
+
+  const labelToggle = $("#toggle-labels");
+  if (labelToggle) {
+    labelToggle.checked = showLabels;
+    labelToggle.addEventListener("change", () => {
+      showLabels = labelToggle.checked;
+      setPref(STORE.labels, showLabels ? "1" : "0");
+      drawCables();
+    });
+  }
+
+  /* ----------------------------- VLAN focus ------------------------------ */
+  function applyVlanFocus() {
+    $$(".vlan-chip").forEach((chip) => {
+      chip.setAttribute("aria-pressed", chip.dataset.vlan === focusVlan ? "true" : "false");
+    });
+    $$("path.cable").forEach((path) => {
+      const dim = focusVlan && path.dataset.vlan !== focusVlan;
+      path.classList.toggle("is-dimmed", Boolean(dim));
+    });
+    $$(".rack-device").forEach((box) => {
+      if (!focusVlan) { box.classList.remove("is-dimmed"); return; }
+      const wanted = box.dataset.vlan || "";
+      box.classList.toggle("is-dimmed", wanted.indexOf(focusVlan) === -1);
+    });
+  }
+  $$(".vlan-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      focusVlan = focusVlan === chip.dataset.vlan ? "" : chip.dataset.vlan;
+      setPref(STORE.vlan, focusVlan);
+      applyVlanFocus();
+    });
+  });
+
+  /* ------------------------------- cables -------------------------------- */
+  /**
+   * Where a cable attaches to a device: the right edge at the vertical
+   * position of the port it uses, so a 24-port switch fans out into 24
+   * distinct origins instead of one fat line.
+   */
+  function anchorFor(deviceId, portId, seed) {
+    const el = document.getElementById("dev-" + deviceId);
+    if (!el) return null;
+    const base = canvas.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+
+    /* A device hidden by the face toggle is `display:none`, so it still exists
+       in the DOM and getBoundingClientRect() returns an all-zero rect rather
+       than null. Without this guard every cable whose device is on the hidden
+       face would silently collapse onto the rack's top-left corner. Return null
+       so the caller draws a stub instead. */
+    if (rect.width < 1 || rect.height < 1) return null;
+
+    const ports = el.querySelectorAll(".rack-port");
+    let portIndex = -1;
+    let portCount = ports.length;
+    for (let i = 0; i < ports.length; i += 1) {
+      if (ports[i].dataset.port === portId) { portIndex = i; break; }
+    }
+    const top = rect.top - base.top;
+    const heightPx = rect.height;
+    let y = top + heightPx / 2;
+    if (portIndex >= 0 && portCount > 1) {
+      const pad = Math.min(5, heightPx / 4);
+      y = top + pad + (heightPx - pad * 2) * (portIndex / (portCount - 1));
+    }
+    const x = rect.right - base.left - 2;
+    return {
+      x: x,
+      y: y,
+      /* a small horizontal fan so parallel cables do not sit on one pixel */
+      fan: ((seed % 5) - 2) * 2.6,
+      right: rect.right - base.left
+    };
+  }
+
+  function smoothPath(a, b, lane) {
+    /* bow out to the right of the rack: both control points pushed outward,
+       which is what keeps the curve off the device faces */
+    const drop = Math.abs(b.y - a.y);
+    const bow = Math.max(22, Math.min(lane * 0.92, drop * 0.34 + 26)) + Math.max(a.fan, b.fan);
+    const c1x = a.x + bow;
+    const c2x = b.x + bow;
+    return "M " + a.x.toFixed(1) + " " + a.y.toFixed(1) +
+           " C " + c1x.toFixed(1) + " " + a.y.toFixed(1) +
+           ", " + c2x.toFixed(1) + " " + b.y.toFixed(1) +
+           ", " + b.x.toFixed(1) + " " + b.y.toFixed(1);
+  }
+
+  function orthogonalPath(a, b, lane) {
+    /* right-angle run down the cable channel, elbows rounded by hand */
+    const drop = Math.abs(b.y - a.y);
+    const bow = Math.max(22, Math.min(lane * 0.92, drop * 0.34 + 26)) + Math.max(a.fan, b.fan);
+    const midX = Math.max(a.x, b.x) + bow;
+    const points = [{ x: a.x, y: a.y }, { x: midX, y: a.y },
+                    { x: midX, y: b.y }, { x: b.x, y: b.y }];
+    return roundedPolyline(points, 7);
+  }
+
+  function roundedPolyline(points, radius) {
+    const f = (p) => p.x.toFixed(1) + " " + p.y.toFixed(1);
+    let d = "M " + f(points[0]);
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const prev = points[i - 1];
+      const here = points[i];
+      const next = points[i + 1];
+      const inLen = Math.hypot(here.x - prev.x, here.y - prev.y);
+      const outLen = Math.hypot(next.x - here.x, next.y - here.y);
+      const r = Math.min(radius, inLen / 2, outLen / 2);
+      if (r <= 0.5) { d += " L " + f(here); continue; }
+      const enter = { x: here.x + ((prev.x - here.x) / inLen) * r,
+                      y: here.y + ((prev.y - here.y) / inLen) * r };
+      const exit = { x: here.x + ((next.x - here.x) / outLen) * r,
+                     y: here.y + ((next.y - here.y) / outLen) * r };
+      d += " L " + f(enter) + " Q " + f(here) + " " + f(exit);
+    }
+    d += " L " + f(points[points.length - 1]);
+    return d;
+  }
+
+  function drawCables() {
+    if (!svg || !canvas) return;
+    const lane = cableRunway();
+    const width = canvas.clientWidth + lane;
+    const heightPx = canvas.clientHeight;
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", String(heightPx));
+    svg.setAttribute("viewBox", "0 0 " + width + " " + heightPx);
+    svg.setAttribute("style", "width:" + width + "px;height:" + heightPx + "px");
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    $$(".rack-device").forEach((box) => {
+      box.removeAttribute("data-vlan");
+    });
+
+    const links = window.__rackLinks || [];
+    links.forEach((link, index) => {
+      let a = anchorFor(link.from_device, link.from_port, index);
+      let b = null;
+      if (link.to_device) b = anchorFor(link.to_device, link.to_port, index + 2);
+
+      /* One or both ends sit on the face that is currently hidden. Draw a short
+         stub out of the rack instead of dropping the cable, so switching to
+         "Back" still shows that the patching exists rather than making cables
+         appear to vanish. */
+      if (!a && b) {
+        const mirrored = { x: canvas.clientWidth - b.x, y: b.y, fan: b.fan };
+        a = { x: mirrored.x + Math.max(30, 44 + (index % 4) * 6), y: b.y, fan: b.fan };
+        if (a.x > canvas.clientWidth - 4) a.x = canvas.clientWidth - 4;
+      }
+      if (!a) return;
+      if (!b) {
+        /* runs outside this rack: end it in the channel with a cap marker */
+        const drop = Math.abs(a.y - (canvas.clientHeight * 0.5));
+        const reach = Math.max(30, Math.min(lane * 0.82, drop * 0.3 + 38)) + a.fan;
+        b = { x: a.x + reach, y: a.y + (index % 2 ? 8 : -8), fan: a.fan };
+      }
+
+      const d = routeStyle === "orthogonal"
+        ? orthogonalPath(a, b, lane)
+        : smoothPath(a, b, lane);
+
+      const halo = document.createElementNS(SVG_NS, "path");
+      halo.setAttribute("d", d);
+      halo.setAttribute("class", "cable-halo");
+      halo.dataset.link = link.id;
+      svg.appendChild(halo);
+
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", "cable" + (link.id === window.__selLink ? " is-selected" : ""));
+      path.setAttribute("stroke", link.colour || "#94a3b8");
+      path.setAttribute("stroke-width", String(link.width || 2.4));
+      if (link.dashed) path.setAttribute("stroke-dasharray", "4 3");
+      path.dataset.link = link.id;
+      path.dataset.vlan = link.vlan || "";
+      if (!link.to_device) {
+        const cap = document.createElementNS(SVG_NS, "circle");
+        cap.setAttribute("cx", b.x.toFixed(1));
+        cap.setAttribute("cy", b.y.toFixed(1));
+        cap.setAttribute("r", "2.6");
+        cap.setAttribute("class", "cable-cap");
+        cap.setAttribute("stroke", link.colour || "#94a3b8");
+        svg.appendChild(cap);
+      }
+      svg.appendChild(path);
+
+      if (showLabels && link.label) {
+        const mid = { x: (a.x + b.x) / 2 + (b.x - a.x) * 0.12, y: (a.y + b.y) / 2 };
+        const text = document.createElementNS(SVG_NS, "text");
+        text.setAttribute("x", mid.x.toFixed(1));
+        text.setAttribute("y", mid.y.toFixed(1));
+        text.setAttribute("class", "cable-label");
+        text.textContent = link.label;
+        svg.appendChild(text);
+      }
+
+      /* remember which VLANs touch a device, for the VLAN focus dimming */
+      [link.from_device, link.to_device].forEach((id) => {
+        if (!id) return;
+        const box = document.getElementById("dev-" + id);
+        if (!box) return;
+        const seen = box.getAttribute("data-vlan") || "";
+        if (seen.indexOf(link.vlan) === -1) {
+          box.setAttribute("data-vlan", seen ? seen + " " + link.vlan : link.vlan);
+        }
+      });
+    });
+
+    applyVlanFocus();
+  }
+
+  /* cables are data, not markup: the server hands them over once */
+  window.__rackLinks = [
+    {% for link in links %}
+    {
+      id: {{ link.id|tojson }},
+      from_device: {{ link.from_device|tojson }},
+      from_port: {{ link.from_port|tojson }},
+      to_device: {{ link.to_device|tojson }},
+      to_port: {{ link.to_port|tojson }},
+      vlan: {{ (link.vlan_id or link.network_name or 'untagged')|tojson }},
+      colour: {{ link.colour|tojson }},
+      width: {{ link.width|tojson }},
+      dashed: {{ link.dashed|tojson }},
+      label: {{ (link.label or '')|tojson }},
+      media: {{ link_kinds.get(link.kind, {}).get('label', link.kind)|tojson }},
+      from_label: {{ link.from_label|tojson }},
+      to_label: {{ link.to_label|tojson }},
+      from_port_name: {{ (link.from_port or '')|tojson }},
+      to_port_name: {{ (link.to_port or '')|tojson }}
+    }{{ "," if not loop.last }}
+    {% endfor %}
+  ];
+  window.__selLink = {{ (selected_link or '')|tojson }};
+
+  /* ------------------------------- tooltip -------------------------------- */
+  function showTip(html) {
+    tip.innerHTML = "";
+    tip.appendChild(html);
+    tip.classList.add("show");
+  }
+  function moveTip(ev) {
+    const pad = 14;
+    const rect = tip.getBoundingClientRect();
+    let x = ev.clientX + pad;
+    let y = ev.clientY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = ev.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = ev.clientY - rect.height - pad;
+    tip.style.left = Math.max(6, x) + "px";
+    tip.style.top = Math.max(6, y) + "px";
+  }
+  function hideTip() { tip.classList.remove("show"); }
+
+  function tipBlock(title, rows) {
+    const frag = document.createDocumentFragment();
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    frag.appendChild(strong);
+    (rows || []).forEach((row) => {
+      const div = document.createElement("div");
+      div.className = "tip-row";
+      div.textContent = row;
+      frag.appendChild(div);
+    });
+    return frag;
+  }
+
+  host.addEventListener("mouseover", (ev) => {
+    const box = ev.target.closest(".rack-device");
+    if (!box || dragging) return;
+    const span = parseInt(box.dataset.span, 10) || 1;
+    const unit = parseInt(box.dataset.unit, 10) || 1;
+    showTip(tipBlock(box.dataset.label, [
+      box.dataset.type,
+      "U" + unit + (span > 1 ? "–U" + (unit + span - 1) : "") + " · " + box.dataset.face,
+      box.dataset.config ? "linked to a configuration" : "decorative"
+    ]));
+  });
+  host.addEventListener("mousemove", (ev) => {
+    if (tip.classList.contains("show")) moveTip(ev);
+  });
+  host.addEventListener("mouseout", (ev) => {
+    if (!ev.relatedTarget || !ev.relatedTarget.closest(".rack-device")) hideTip();
+  });
+
+  svg.addEventListener("mouseover", (ev) => {
+    const hit = ev.target.closest("path.cable, path.cable-halo");
+    if (!hit) return;
+    const link = (window.__rackLinks || []).find((l) => l.id === hit.dataset.link);
+    if (!link) return;
+    const rows = [
+      (link.from_label || "?") + (link.from_port_name ? " " + link.from_port_name : "") +
+        " → " + (link.to_label || "outside the rack") +
+        (link.to_port_name ? " " + link.to_port_name : ""),
+      "VLAN " + (link.vlan || "untagged") + " · " + (link.media || "copper")
+    ];
+    if (link.label) rows.push(link.label);
+    showTip(tipBlock("Cable", rows));
+  });
+  svg.addEventListener("mousemove", (ev) => {
+    if (tip.classList.contains("show")) moveTip(ev);
+  });
+  svg.addEventListener("mouseout", (ev) => {
+    if (!ev.relatedTarget || !ev.relatedTarget.closest("path")) hideTip();
+  });
+
+  /* ------------------------------ selection ------------------------------ */
+  function select(deviceId) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("link");
+    if (deviceId) url.searchParams.set("device", deviceId);
+    else url.searchParams.delete("device");
+    window.location.href = url.toString();
+  }
+
+  host.addEventListener("click", (ev) => {
+    const port = ev.target.closest(".rack-port");
+    if (port) {
+      ev.stopPropagation();
+      handlePortClick(port);
+      return;
+    }
+    const box = ev.target.closest(".rack-device");
+    if (!box || dragging) return;
+    select(box.dataset.id);
+  });
+
+  host.addEventListener("keydown", (ev) => {
+    const box = ev.target.closest(".rack-device");
+    if (!box || ev.target !== box) return;
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      select(box.dataset.id);
+    }
+  });
+
+  svg.addEventListener("click", (ev) => {
+    const hit = ev.target.closest("path.cable, path.cable-halo");
+    if (!hit) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("device");
+    url.searchParams.set("link", hit.dataset.link);
+    window.location.href = url.toString();
+  });
+
+  /* ----------------------------- connect flow ---------------------------- */
+  function handlePortClick(port) {
+    const deviceId = port.dataset.device;
+    const portId = port.dataset.port;
+    const portName = port.dataset.portName;
+    clearTargets();
+
+    if (!pending) {
+      pending = { device: deviceId, port: portId, name: portName };
+      port.classList.add("is-target");
+      toast("Now click the port on the other device — or press Esc.", "info");
+      return;
+    }
+    if (pending.device === deviceId && pending.port === portId) {
+      cancelConnect();
+      return;
+    }
+    const form = $("#connect-form");
+    $("#cf-from-device").value = pending.device;
+    $("#cf-from-port").value = pending.port;
+    $("#cf-to-device").value = deviceId;
+    $("#cf-to-port").value = portId;
+    $("#cf-device").value = deviceId;
+    form.submit();
+  }
+
+  function clearTargets() {
+    $$(".rack-port.is-target").forEach((el) => el.classList.remove("is-target"));
+  }
+  function cancelConnect() {
+    pending = null;
+    clearTargets();
+    hideTip();
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && pending) cancelConnect();
+  });
+
+  $$("[data-connect]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const deviceId = btn.dataset.connect;
+      const portId = btn.dataset.connectPort;
+      const el = document.querySelector(
+        '.rack-port[data-device="' + deviceId + '"][data-port="' + portId + '"]'
+      );
+      if (el) { handlePortClick(el); return; }
+      /* the port is beyond the 12 shown on the face: go straight to the form */
+      pending = { device: deviceId, port: portId, name: btn.dataset.connectName };
+      toast("Pick the other end from the Add cable form on the right.", "info");
+    });
+  });
+
+  /* --------------------------- palette filtering ------------------------- */
+  const search = $("#palette-search");
+  if (search) {
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      $$(".palette-group").forEach((group) => {
+        let shown = 0;
+        $$(".palette-form", group).forEach((form) => {
+          const name = form.querySelector("[data-name]");
+          const sub = form.querySelector(".palette-sub");
+          const blob = ((name && name.textContent) || "") + " " + ((sub && sub.textContent) || "");
+          const hit = !q || blob.toLowerCase().indexOf(q) !== -1;
+          form.classList.toggle("hidden", !hit);
+          if (hit) shown += 1;
+        });
+        group.classList.toggle("hidden", shown === 0);
+      });
+    });
+  }
+
+  /* ------------------------- the U override input ------------------------ */
+  const unitInput = $("#palette-unit");
+  function unitValue() {
+    if (!unitInput) return "";
+    const n = parseInt(unitInput.value, 10);
+    if (!n || n < 1) return "";
+    return String(Math.min(n, height));
+  }
+  if (unitInput) {
+    unitInput.addEventListener("input", () => {
+      const value = unitValue();
+      $$("[data-unit-slot]").forEach((input) => { input.value = value; });
+    });
+  }
+
+  /* ----------------------- drag from palette onto rack ------------------- */
+  $$(".palette-item").forEach((item) => {
+    item.addEventListener("dragstart", (ev) => {
+      const payload = item.dataset.drag || "{}";
+      ev.dataTransfer.setData("application/x-rack-device", payload);
+      ev.dataTransfer.setData("text/plain", payload);
+      ev.dataTransfer.effectAllowed = "copy";
+      document.body.classList.add("rack-dragging-file");
+    });
+    item.addEventListener("dragend", () => {
+      document.body.classList.remove("rack-dragging-file");
+      $$(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+    });
+  });
+
+  function readDrag(ev) {
+    let raw = ev.dataTransfer.getData("application/x-rack-device");
+    if (!raw) raw = ev.dataTransfer.getData("text/plain");
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
+
+  canvas.addEventListener("dragover", (ev) => {
+    if (!ev.dataTransfer.types.length) return;
+    ev.preventDefault();
+    const cell = ev.target.closest(".rack-cell");
+    $$(".is-drop-target, .drag-over").forEach((el) => {
+      el.classList.remove("is-drop-target");
+      el.classList.remove("drag-over");
+    });
+    // A unit blocked by a full-depth device cannot accept a drop: show the
+    // refusal (no-drop cursor + red outline) instead of inviting the drop and
+    // then bouncing it off the server.
+    const blocked = cell && cell.classList.contains("is-blocked");
+    ev.dataTransfer.dropEffect = blocked ? "none" : "copy";
+    if (cell && !cell.classList.contains("hidden")) {
+      cell.classList.add(blocked ? "drag-over" : "is-drop-target");
+    }
+  });
+  canvas.addEventListener("dragleave", (ev) => {
+    const cell = ev.target.closest(".rack-cell");
+    if (cell) cell.classList.remove("is-drop-target");
+  });
+  canvas.addEventListener("drop", (ev) => {
+    const payload = readDrag(ev);
+    if (!payload) return;
+    ev.preventDefault();
+    document.body.classList.remove("rack-dragging-file");
+    const cell = ev.target.closest(".rack-cell");
+    $$(".is-drop-target, .drag-over").forEach((el) => {
+      el.classList.remove("is-drop-target");
+      el.classList.remove("drag-over");
+    });
+
+    // Refuse a blocked unit locally so the user gets an immediate answer rather
+    // than a round trip that ends in a flash message.
+    if (cell && cell.classList.contains("is-blocked")) {
+      toast(
+        "U" + cell.dataset.unit + " is blocked by a full-depth device. " +
+        "Switch to the other face or pick another unit.",
+        "error"
+      );
+      return;
+    }
+
+    const form = $("#drop-form");
+    $("#df-config").value = payload.configuration_id || "";
+    $("#df-type").value = payload.device_type || "";
+    $("#df-height").value = payload.height || "";
+    $("#df-unit").value = cell ? cell.dataset.unit : unitValue();
+    $("#df-face").value = cell ? (cell.dataset.face || "Front") : "Front";
+    form.submit();
+  });
+
+  /* ---------------------- drag a device between units -------------------- */
+  function unitFromPointer(ev, grabOffset) {
+    const rect = canvas.getBoundingClientRect();
+    const uH = canvas.clientHeight / height;
+    const y = ev.clientY - rect.top - grabOffset;
+    /* rows count down from the top, so the unit is height - rowIndex */
+    const row = Math.floor(y / uH);
+    const unit = height - row;
+    return Math.max(1, Math.min(height, unit));
+  }
+
+  host.addEventListener("mousedown", (ev) => {
+    if (ev.button !== 0) return;
+    const box = ev.target.closest(".rack-device");
+    if (!box) return;
+    /* A device is only draggable by its handle on the left. Everywhere else the
+       box behaves like a button: a plain click selects it, and a port square is
+       free to start a cable without the whole device jumping. */
+    if (!ev.target.closest(".dev-grab")) return;
+    /* let a plain click select; only a real move starts a drag */
+    const rect = box.getBoundingClientRect();
+    dragging = {
+      el: box,
+      id: box.dataset.id,
+      startY: ev.clientY,
+      startUnit: parseInt(box.dataset.unit, 10),
+      span: parseInt(box.dataset.span, 10) || 1,
+      face: box.dataset.face || "Front",
+      grabOffset: ev.clientY - rect.top,
+      moved: false,
+      candidate: null
+    };
+    ev.preventDefault();
+  });
+
+  document.addEventListener("mousemove", (ev) => {
+    if (!dragging) return;
+    if (!dragging.moved) {
+      if (Math.abs(ev.clientY - dragging.startY) < 4) return;
+      dragging.moved = true;
+      dragging.el.classList.add("is-dragging");
+      document.body.style.cursor = "grabbing";
+      hideTip();
+    }
+    const unit = unitFromPointer(ev, dragging.grabOffset);
+    /* clamp so a 2U box never hangs out of the top */
+    const top = Math.min(unit, height - dragging.span + 1);
+    dragging.candidate = Math.max(1, top);
+    const rows = height - (dragging.candidate + dragging.span - 1);
+    dragging.el.style.setProperty("--u-top", String(rows));
+    dragging.el.style.setProperty("--u-span", String(dragging.span));
+    drawCables();
+  });
+
+  document.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    const state = dragging;
+    dragging = null;
+    document.body.style.cursor = "";
+    state.el.classList.remove("is-dragging");
+    if (!state.moved || state.candidate === null || state.candidate === state.startUnit) {
+      /* snap back to where it started; nothing was committed */
+      const rows = height - (state.startUnit + state.span - 1);
+      state.el.style.setProperty("--u-top", String(rows));
+      drawCables();
+      return;
+    }
+
+    const url = moveUrl.replace("__DEV__", encodeURIComponent(state.id));
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ unit: state.candidate, face: state.face })
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data || !data.ok) {
+          revert(state);
+          toast((data && data.error) || "That move was refused.", "error");
+          /* eslint-disable-next-line no-unused-vars */
+          return;
+        }
+        state.el.dataset.unit = String(data.unit);
+        const badge = state.el.querySelector(".dev-u");
+        if (badge) {
+          badge.textContent = "U" + data.unit +
+            (state.span > 1 ? "–" + (data.unit + state.span - 1) : "");
+        }
+        toast("Moved to U" + data.unit + ".", "success");
+        drawCables();
+      })
+      .catch(() => {
+        revert(state);
+        toast("The move could not be saved.", "error");
+      });
+  });
+
+  function revert(state) {
+    const rows = height - (state.startUnit + state.span - 1);
+    state.el.style.setProperty("--u-top", String(rows));
+    drawCables();
+  }
+
+  /* --------------------- network picks fill the VLAN ---------------------- */
+  /**
+   * Choosing a documented network sets both the VLAN id and the display name on
+   * the cable being edited, so a cable is tagged consistently with the network
+   * record instead of from memory. A field is only overwritten when it is empty
+   * or still holds the value we put there — a VLAN typed on purpose is never
+   * silently replaced.
+   */
+  function wireNetworkAutofill(root) {
+    (root || document).querySelectorAll("[data-cable-network]").forEach((select) => {
+      if (select.dataset.autofillWired) return;
+      select.dataset.autofillWired = "1";
+
+      const form = select.closest("form") || document;
+      const vlanInput = form.querySelector("[data-cable-vlan]");
+      const nameInput = form.querySelector("[data-cable-network-name]");
+
+      function apply() {
+        const opt = select.selectedOptions[0];
+        const vlan = opt ? (opt.dataset.vlan || "") : "";
+        const name = opt ? (opt.dataset.name || "") : "";
+
+        if (nameInput) {
+          const previous = nameInput.dataset.autofilledFor || "";
+          if (!nameInput.value || nameInput.value === previous || !select.value) {
+            nameInput.value = name;
+            nameInput.dataset.autofilledFor = name;
+          }
+        }
+        if (vlanInput) {
+          const previousVlan = vlanInput.dataset.autofilledFor || "";
+          if (!vlanInput.value || vlanInput.value === previousVlan || !select.value) {
+            vlanInput.value = vlan;
+            vlanInput.dataset.autofilledFor = vlan;
+          }
+        }
+      }
+
+      select.addEventListener("change", apply);
+      // a cable that already has a network but no name gets one filled in
+      if (select.value) apply();
+    });
+  }
+
+  wireNetworkAutofill(document);
+
+  /* ------------------------------- redraw -------------------------------- */
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(drawCables, 90);
+  });
+
+  /* the canvas lays out before web fonts settle; redraw once they do */
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => drawCables());
+  }
+  drawCables();
+  window.addEventListener("load", drawCables);
+})();
+</script>
+{% endblock %}

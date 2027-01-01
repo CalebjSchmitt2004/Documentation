@@ -8,7 +8,7 @@
     <div class="page-sub">Branding, appearance, access and storage for this instance.</div>
   </div>
   <div class="page-actions">
-    <a class="btn" href="{{ url_for('views.settings') }}#flexible-asset-types">{{ icon('layers') }} Flexible asset types</a>
+    <a class="btn" href="{{ url_for('views.settings') }}#panel-modules">{{ icon('layers') }} Flexible asset types</a>
     {% if multi_tenant %}
     <a class="btn" href="{{ url_for('auth.users') }}">{{ icon('users') }} Accounts</a>
     {% endif %}
@@ -20,8 +20,12 @@
           aria-selected="true">{{ icon('building') }}<span>Branding</span></button>
   <button class="tab" role="tab" data-panel="panel-appearance"
           aria-selected="false">{{ icon('sun') }}<span>Appearance</span></button>
+  <button class="tab" role="tab" data-panel="panel-modules"
+          aria-selected="false">{{ icon('layers') }}<span>Modules</span></button>
   <button class="tab" role="tab" data-panel="panel-access"
           aria-selected="false">{{ icon('lock') }}<span>Access</span></button>
+  <button class="tab" role="tab" data-panel="panel-networks"
+          aria-selected="false">{{ icon('network') }}<span>Networks &amp; IPAM</span></button>
   <button class="tab" role="tab" data-panel="panel-storage"
           aria-selected="false">{{ icon('server') }}<span>Storage</span></button>
 </div>
@@ -189,7 +193,100 @@
 </div>
 
 {# =============================== ACCESS =============================== #}
-<div class="settings-panel hidden" id="panel-access">
+{# =============================== MODULES =============================== #}
+<div class="settings-panel hidden" id="panel-modules">
+<div class="card">
+  <div class="card-head">{{ icon('layers') }}<h3>Modules</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Which sections exist in this vault</span>
+  </div>
+  <form method="post" action="{{ url_for('views.settings_modules') }}">
+    <div class="card-body">
+      <p class="small muted">
+        Turn off what you do not document. A disabled section disappears from the sidebar
+        and its pages stop resolving, but <strong>nothing is deleted</strong> — switch it back on and
+        every record returns. Configurations and Organizations are always available.
+      </p>
+
+      <div class="form-section-head mt-14">Available sections</div>
+      <div class="module-grid">
+        {% for m in modules %}
+        <label class="module-toggle">
+          <input type="checkbox" name="{{ m.collection }}" value="1" role="switch"
+                 {{ 'checked' if m.enabled }}>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span class="module-text">
+            <span class="module-name">{{ icon(m.icon) }}{{ m.label }}</span>
+            <span class="module-blurb">{{ m.blurb }}</span>
+            {% if m.overridden %}
+            <span class="module-note">Overridden for at least one organization</span>
+            {% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+
+      {% if single_org and primary_org %}
+      <p class="hint mt-14">
+        In single-organization mode these are global. To give one organization a different
+        set, turn the section on globally and override it on that organization's record.
+      </p>
+      {% else %}
+      <p class="hint mt-14">
+        These are the defaults for every organization. Any organization can override one
+        on its own record — open the organization → Edit and use the Modules field.
+      </p>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      <span class="muted small">Sections you switch off keep their data.</span>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="submit">{{ icon('save') }} Save modules</button>
+    </div>
+  </form>
+</div>
+
+{# Content types are a sibling section, not part of the Modules card: both answer
+   "what does this vault contain?", but one is switches and the other is a table,
+   and they need room between them. #}
+<div class="form-section-head content-types-head">Content types</div>
+<div class="card content-type-card" id="flexible-asset-types">
+  <div class="card-head"><h3>Flexible asset types</h3>
+    <span class="spacer"></span>
+    <a class="btn btn-sm btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
+  <div class="card-body flush">
+    {% if fatypes %}
+    <table class="data">
+      <thead><tr><th>Type</th><th>Fields</th><th>Description</th><th></th></tr></thead>
+      <tbody>
+        {% for t in fatypes %}
+        <tr>
+          <td class="primary"><a href="{{ url_for('views.fatype_edit', type_id=t.id) }}">{{ t.name }}</a></td>
+          <td class="num">{{ t.fields|length }}</td>
+          <td class="muted small">{{ t.description|trim(60) }}</td>
+          <td class="actions">
+            <a class="icon-btn" href="{{ url_for('views.fatype_edit', type_id=t.id) }}"
+               aria-label="Edit {{ t.name }}" title="Edit {{ t.name }}">{{ icon('edit') }}</a>
+            <form method="post" action="{{ url_for('views.fatype_delete', type_id=t.id) }}" style="display:inline"
+                  onsubmit="return confirm('Delete this type? Existing assets keep their data.')">
+              <button class="icon-btn" type="submit"
+                      aria-label="Delete {{ t.name }}" title="Delete {{ t.name }}">{{ icon('trash') }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">{{ icon('layers') }}<h3>No flexible asset types</h3>
+      <p>Create your own asset shapes: insurance certificates, licences, backup jobs, contracts.</p>
+      <a class="btn btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
+    {% endif %}
+  </div>
+</div>
+</div>
+
+<div class="settings-panel hidden" id="panel-access">panel hidden" id="panel-access">
 <div class="card mb-8" id="access">
   <div class="card-head">{{ icon('lock') }}<h3>Access</h3>
     <span class="spacer"></span><span class="muted small">Vault shape and sign-in</span>
@@ -278,101 +375,194 @@
 </div>
 </div>
 
+{# ============================ NETWORKS & IPAM ========================= #}
+<div class="settings-panel hidden" id="panel-networks">
+<div class="card mb-8" id="networks-ipam">
+  <div class="card-head">{{ icon('network') }}<h3>Networks &amp; IPAM</h3>
+    <span class="spacer"></span>
+    <span class="muted small">Links between network records, subnets and configurations</span>
+  </div>
+  <form method="post" action="{{ url_for('netops.settings_networks_resync') }}">
+    <div class="card-body">
+      <p class="small muted">
+        A Network record, its IPAM subnet and the configurations whose addresses fall
+        inside it are three views of one fact. The vault keeps them in step as you
+        save, but imports, hand-edited files and bulk changes can leave them drifted.
+        Re-syncing re-derives every link for every organization.
+      </p>
+
+      <div class="form-section-head mt-14">Current drift</div>
+      <div class="meta-grid">
+        <div class="meta-item">
+          <span class="meta-key">Subnets with no Network record</span>
+          <span class="meta-val">
+            {% if net_gaps.orphan_count %}
+              <span class="badge warn">{{ net_gaps.orphan_count }}</span>
+            {% else %}
+              <span class="badge ok">0</span>
+            {% endif %}
+          </span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Networks with IPAM on, no subnet</span>
+          <span class="meta-val">
+            {% if net_gaps.missing_count %}
+              <span class="badge warn">{{ net_gaps.missing_count }}</span>
+            {% else %}
+              <span class="badge ok">0</span>
+            {% endif %}
+          </span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Subnets tracked</span>
+          <span class="meta-val">{{ net_gaps.subnet_count }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-key">Total gaps</span>
+          <span class="meta-val">{{ net_gaps.total }}</span>
+        </div>
+      </div>
+
+      {% if net_gaps.total %}
+      <ul class="gap-list">
+        {% for s in net_gaps.subnets_without_network[:8] %}
+        <li>
+          {{ icon('network') }}
+          <a href="{{ url_for('ipam.subnet_detail', org_id=s.org_id, subnet_id=s.id) }}">
+            <span class="mono">{{ s.network }}</span>
+          </a>
+          <span class="gap-org">no network record{% if not single_org and s.get('org_name') %} · {{ s.org_name }}{% endif %}</span>
+        </li>
+        {% endfor %}
+        {% for n in net_gaps.networks_without_subnet[:8] %}
+        <li>
+          {{ icon('network') }}
+          <a href="{{ url_for('views.record_detail', org_id=n.org_id, collection='networks', rec_id=n.id) }}">
+            {{ n.get('name') or n.get('subnet') or n.id }}
+          </a>
+          <span class="gap-org">IPAM on, no subnet{% if not single_org and n.get('org_name') %} · {{ n.org_name }}{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="small muted mb-0 mt-8">
+        Nothing drifted: every subnet has a Network record and every network that
+        opted into IPAM has a subnet.
+      </p>
+      {% endif %}
+    </div>
+    <div class="card-foot">
+      <span class="muted small">
+        Creates missing records and links; never deletes a subnet or a network.
+      </span>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" type="submit">
+        {{ icon('history') }} Re-sync network links
+      </button>
+    </div>
+  </form>
+</div>
+</div>
+
 {# =============================== STORAGE ============================== #}
 <div class="settings-panel hidden" id="panel-storage">
-<div class="grid-2" id="storage">
-  <div>
-    <div class="card" id="flexible-asset-types">
-      <div class="card-head"><h3>Flexible asset types</h3>
-        <span class="spacer"></span>
-        <a class="btn btn-sm btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
-      <div class="card-body flush">
-        {% if fatypes %}
-        <table class="data">
-          <thead><tr><th>Type</th><th>Fields</th><th>Description</th><th></th></tr></thead>
-          <tbody>
-            {% for t in fatypes %}
-            <tr>
-              <td class="primary"><a href="{{ url_for('views.fatype_edit', type_id=t.id) }}">{{ t.name }}</a></td>
-              <td class="num">{{ t.fields|length }}</td>
-              <td class="muted small">{{ t.description|trim(60) }}</td>
-              <td class="actions">
-                <a class="icon-btn" href="{{ url_for('views.fatype_edit', type_id=t.id) }}">{{ icon('edit') }}</a>
-                <form method="post" action="{{ url_for('views.fatype_delete', type_id=t.id) }}" style="display:inline"
-                      onsubmit="return confirm('Delete this type? Existing assets keep their data.')">
-                  <button class="icon-btn" type="submit">{{ icon('trash') }}</button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-        {% else %}
-        <div class="empty">{{ icon('layers') }}<h3>No flexible asset types</h3>
-          <p>Create your own asset shapes: insurance certificates, licences, backup jobs, contracts.</p>
-          <a class="btn btn-primary" href="{{ url_for('views.fatype_create') }}">{{ icon('plus') }} New type</a></div>
-        {% endif %}
-      </div>
-    </div>
 
-    <div class="card">
-      <div class="card-head"><h3>Search index</h3>
-        <span class="spacer"></span>
-        <form method="post" action="{{ url_for('views.settings_reindex') }}">
-          <button class="btn btn-sm" type="submit">{{ icon('history') }} Rebuild index</button>
-        </form>
-      </div>
-      <div class="card-body">
-        <div class="meta-grid">
-          <div class="meta-item"><span class="meta-key">Records indexed</span><span class="meta-val">{{ index.count }}</span></div>
-          <div class="meta-item"><span class="meta-key">Organizations</span><span class="meta-val">{{ index.organizations }}</span></div>
-          <div class="meta-item"><span class="meta-key">Last built</span><span class="meta-val">{{ index.generated_at|datetime }}</span></div>
-          <div class="meta-item"><span class="meta-key">Index file</span><span class="meta-val mono small">data/index.json</span></div>
-        </div>
-        <p class="muted small mt-8 mb-0">This file is a convenience export for scripts and AI
-          agents — the app itself reads the directories, so nothing breaks if it is stale. Rebuild
-          it after editing files by hand, or ask your AI agent to POST to
-          <code>/settings/reindex</code>.</p>
-      </div>
-    </div>
+{# One full-width card per row. The old two-column grid put Instance in a narrow
+   right-hand column, which clipped the data-directory path and pushed the API
+   card into a tall thin shape. Stacking lets each one use the width it needs. #}
+<div class="card mb-8">
+  <div class="card-head"><h3>Search index</h3>
+    <span class="spacer"></span>
+    <form method="post" action="{{ url_for('views.settings_reindex') }}">
+      <button class="btn btn-sm" type="submit">{{ icon('history') }} Rebuild index</button>
+    </form>
   </div>
+  <div class="card-body">
+    <div class="meta-grid">
+      <div class="meta-item"><span class="meta-key">Records indexed</span><span class="meta-val">{{ index.count }}</span></div>
+      <div class="meta-item"><span class="meta-key">Organizations</span><span class="meta-val">{{ index.organizations }}</span></div>
+      <div class="meta-item"><span class="meta-key">Last built</span><span class="meta-val">{{ index.generated_at|datetime }}</span></div>
+      <div class="meta-item"><span class="meta-key">Index file</span><span class="meta-val mono small">data/index.json</span></div>
+    </div>
+    <p class="muted small mt-8 mb-0">This file is a convenience export for scripts and AI
+      agents — the app itself reads the directories, so nothing breaks if it is stale. Rebuild
+      it after editing files by hand, or ask your AI agent to POST to
+      <code>/settings/reindex</code>.</p>
+  </div>
+</div>
 
-  <div>
-    <div class="card">
-      <div class="card-head"><h3>Instance</h3></div>
-      <div class="card-body">
-        <div class="meta-grid" style="grid-template-columns:1fr">
-          <div class="meta-item"><span class="meta-key">Data directory</span><span class="meta-val mono small">{{ data_dir }}</span></div>
-          <div class="meta-item"><span class="meta-key">Settings file</span><span class="meta-val mono small">data/settings.json</span></div>
-          <div class="meta-item"><span class="meta-key">Access mode</span><span class="meta-val">{{ 'Multi-user' if multi_tenant else 'Single user' }}</span></div>
-          <div class="meta-item"><span class="meta-key">Sign-in</span><span class="meta-val">{{ 'Login page' if config.AUTH_MODE == 'login' else 'HTTP Basic Auth' }}</span></div>
-          <div class="meta-item"><span class="meta-key">Max upload</span><span class="meta-val">{{ config.MAX_CONTENT_LENGTH|size }}</span></div>
-          <div class="meta-item"><span class="meta-key">Version</span><span class="meta-val">{{ version }}</span></div>
-        </div>
-        <pre class="mt-14" style="font-size:11.5px">data/
+<div class="card mb-8">
+  <div class="card-head"><h3>Instance</h3></div>
+  <div class="card-body">
+    <div class="storage-instance">
+      <div class="meta-grid storage-instance-grid">
+        <div class="meta-item"><span class="meta-key">Data directory</span><span class="meta-val mono small">{{ data_dir }}</span></div>
+        <div class="meta-item"><span class="meta-key">Settings file</span><span class="meta-val mono small">data/settings.json</span></div>
+        <div class="meta-item"><span class="meta-key">Access mode</span><span class="meta-val">{{ 'Multi-user' if multi_tenant else 'Single user' }}</span></div>
+        <div class="meta-item"><span class="meta-key">Sign-in</span><span class="meta-val">{{ 'Login page' if config.AUTH_MODE == 'login' else 'HTTP Basic Auth' }}</span></div>
+        <div class="meta-item"><span class="meta-key">Max upload</span><span class="meta-val">{{ config.MAX_CONTENT_LENGTH|size }}</span></div>
+        <div class="meta-item"><span class="meta-key">Version</span><span class="meta-val mono">{{ version }}</span></div>
+      </div>
+      <pre class="storage-tree">data/
   settings.json       ← name, logo, palette, access
   users.json          ← only in multi-user mode
   index.json
   activity.jsonl
   flexible_asset_types/&lt;id&gt;.json
   organizations/&lt;org-id&gt;/…</pre>
-      </div>
     </div>
+  </div>
+</div>
 
-    <div class="card">
-      <div class="card-head"><h3>API for agents</h3></div>
-      <div class="card-body">
-        <p class="small muted">A JSON:API mirror of everything, plus a machine-readable schema.</p>
+<div class="card">
+  <div class="card-head">{{ icon('link') }}<h3>API for agents</h3>
+    <span class="spacer"></span>
+    <span class="muted small">The same data, machine-readable</span>
+  </div>
+  <div class="card-body">
+    <p class="small">
+      A JSON:API mirror of everything in the vault, served from the same files the
+      UI reads — there is no separate database and nothing hidden behind the API.
+      Anything you can see in the browser you can fetch, and anything you can fetch
+      you could also read straight off disk.
+    </p>
+
+    <div class="api-columns">
+      <div>
+        <div class="form-section-head">Conventions</div>
+        <ul class="api-notes">
+          <li><strong>Pagination</strong> — <code>page[number]</code> (from 1) and
+            <code>page[size]</code> (default 50, maximum 1000).</li>
+          <li><strong>Filtering</strong> — <code>filter[name]=north</code> is a
+            case-insensitive substring match on any field in the resource.</li>
+          <li><strong>Sorting</strong> — <code>sort=name</code> ascending,
+            <code>sort=-updated_at</code> for descending.</li>
+          <li><strong>Auth</strong> — the same credentials as this UI: HTTP Basic
+            or the signed-in session cookie.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="form-section-head">Endpoints</div>
         <div class="stack small">
           <a class="mono" href="{{ url_for('api.api_index') }}">GET /api/v1/</a>
           <a class="mono" href="{{ url_for('api.api_schema') }}">GET /api/v1/schema</a>
           <a class="mono" href="{{ url_for('api.openapi') }}">GET /api/v1/openapi.json</a>
-          <a class="mono" href="{{ url_for('api.api_upstream_compat') }}">GET /api/v1/itglue</a>
-          <span class="hint" style="margin-left:8px">compatibility with the IT Glue API</span>
           <a class="mono" href="{{ url_for('api.api_expirations') }}">GET /api/v1/expirations</a>
+          <a class="mono" href="{{ url_for('api.api_upstream_compat') }}">GET /api/v1/itglue</a>
+          <span class="hint">IT Glue compatibility: same paths and attribute names.</span>
         </div>
       </div>
     </div>
+
+    <p class="muted small mt-14 mb-0">
+      <code>/api/v1/schema</code> returns every collection's fields with their type,
+      options and table visibility, so an agent can build valid payloads without
+      reading the source. <code>/api/v1/openapi.json</code> is the same thing as an
+      OpenAPI 3 document. The on-disk layout — one JSON file per record, one
+      <code>.md</code> per document — is documented in
+      <code>docs/AGENT-GUIDE.md</code>; an agent with filesystem access needs no API
+      at all.
+    </p>
   </div>
 </div>
 </div>
